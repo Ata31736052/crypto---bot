@@ -26574,7 +26574,20 @@
         "sl_reached": false,
         "window_start": "2026-11-29 14:00:00+00:00",
         "window_end": "2026-11-29 15:00:00+00:00",
-        "observed_at": "2026-11-29T19:00:53.285514+03:30",
+        "observed_at": "2026-11-29T20:00:53.010456+03:30",
+        "engine_version": 57
+      },
+      "2h": {
+        "close": 64.92,
+        "change_percent": 1.8832,
+        "mfe_percent": 2.103,
+        "mae_percent": 0.408,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-11-29 14:00:00+00:00",
+        "window_end": "2026-11-29 16:00:00+00:00",
+        "observed_at": "2026-11-29T20:00:53.012238+03:30",
         "engine_version": 57
       }
     },
@@ -26662,7 +26675,20 @@
         "sl_reached": false,
         "window_start": "2026-11-29 14:00:00+00:00",
         "window_end": "2026-11-29 15:00:00+00:00",
-        "observed_at": "2026-11-29T19:00:53.393225+03:30",
+        "observed_at": "2026-11-29T20:00:53.182292+03:30",
+        "engine_version": 57
+      },
+      "2h": {
+        "close": 44.26,
+        "change_percent": 0.5909,
+        "mfe_percent": 0.8864,
+        "mae_percent": 0.4091,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-11-29 14:00:00+00:00",
+        "window_end": "2026-11-29 16:00:00+00:00",
+        "observed_at": "2026-11-29T20:00:53.184160+03:30",
         "engine_version": 57
       }
     },
@@ -26751,7 +26777,20 @@
         "sl_reached": false,
         "window_start": "2026-11-29 14:00:00+00:00",
         "window_end": "2026-11-29 15:00:00+00:00",
-        "observed_at": "2026-11-29T19:00:53.501148+03:30",
+        "observed_at": "2026-11-29T20:00:53.353535+03:30",
+        "engine_version": 57
+      },
+      "2h": {
+        "close": 50.14,
+        "change_percent": 0.481,
+        "mfe_percent": 0.8216,
+        "mae_percent": 0.2605,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-11-29 14:00:00+00:00",
+        "window_end": "2026-11-29 16:00:00+00:00",
+        "observed_at": "2026-11-29T20:00:53.355275+03:30",
         "engine_version": 57
       }
     },
