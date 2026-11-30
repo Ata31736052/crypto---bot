@@ -131,9 +131,9 @@
       "sent_at": "2026-11-29T18:01:20.508642+03:30"
     }
   },
-  "total_scans": 553,
+  "total_scans": 554,
   "total_signals": 485,
-  "last_scan": "2026-11-30T11:01:35.452188+03:30",
+  "last_scan": "2026-11-30T12:01:43.086079+03:30",
   "state_schema_version": 2,
   "spot_positions": {
     "HYPE": {
@@ -150,27 +150,7 @@
       "tp1_done": false,
       "opened_at": "2026-11-29T18:01:19.543928+03:30",
       "entry_candle_time": "2026-11-29 13:00:00+00:00",
-      "last_checked_candle": "2026-11-30T06:00:00+00:00",
-      "signal_key": "",
-      "entry_score": 94,
-      "entry_engine": "REVERSAL",
-      "signal_timeframe": "1h"
-    },
-    "CRCLB": {
-      "symbol": "CRCLB",
-      "side": "BUY",
-      "status": "OPEN",
-      "entry": 49.9,
-      "stop_loss": 47.60080000000001,
-      "initial_stop_loss": 47.60080000000001,
-      "tp1": 54.03855999999998,
-      "tp2": 55.41807999999998,
-      "initial_quantity": 4.349338900487141,
-      "remaining_quantity": 4.349338900487141,
-      "tp1_done": false,
-      "opened_at": "2026-11-29T18:01:20.323064+03:30",
-      "entry_candle_time": "2026-11-29 13:00:00+00:00",
-      "last_checked_candle": "2026-11-30T06:00:00+00:00",
+      "last_checked_candle": "2026-11-30T07:00:00+00:00",
       "signal_key": "",
       "entry_score": 94,
       "entry_engine": "REVERSAL",
@@ -213,6 +193,15 @@
       "remaining_quantity": 0.0,
       "time": "2026-11-30T03:00:54.468067+03:30",
       "candle_time": "2026-11-29T22:00:00+00:00"
+    },
+    {
+      "symbol": "CRCLB",
+      "event": "TREND_INVALIDATION_EXIT",
+      "price": 49.96,
+      "quantity": 4.349338900487141,
+      "remaining_quantity": 0.0,
+      "time": "2026-11-30T12:00:58.214993+03:30",
+      "candle_time": "2026-11-30T07:00:00+00:00"
     }
   ]
 }
