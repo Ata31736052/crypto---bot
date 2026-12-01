@@ -27482,7 +27482,7 @@
     "atr_percent": 0.8370339162016007,
     "btc_regime": "MIXED_BULLISH_1H",
     "candle_time": "2026-12-01 14:00:00+00:00",
-    "outcome_status": "OPEN",
+    "outcome_status": "FINAL",
     "outcome_created_at": "2026-12-01T19:01:37.017273+03:30",
     "horizons": {
       "1h": {
@@ -27495,7 +27495,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 15:00:00+00:00",
         "window_end": "2026-12-01 16:00:00+00:00",
-        "observed_at": "2026-12-02T02:00:59.652731+03:30",
+        "observed_at": "2026-12-02T03:00:59.276482+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27508,7 +27508,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 15:00:00+00:00",
         "window_end": "2026-12-01 17:00:00+00:00",
-        "observed_at": "2026-12-02T02:00:59.653891+03:30",
+        "observed_at": "2026-12-02T03:00:59.277622+03:30",
         "engine_version": 57
       },
       "4h": {
@@ -27521,14 +27521,27 @@
         "sl_reached": true,
         "window_start": "2026-12-01 15:00:00+00:00",
         "window_end": "2026-12-01 19:00:00+00:00",
-        "observed_at": "2026-12-02T02:00:59.655072+03:30",
+        "observed_at": "2026-12-02T03:00:59.278804+03:30",
+        "engine_version": 57
+      },
+      "8h": {
+        "close": 136.13,
+        "change_percent": -2.1773,
+        "mfe_percent": 0.7258,
+        "mae_percent": 2.7235,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": true,
+        "window_start": "2026-12-01 15:00:00+00:00",
+        "window_end": "2026-12-01 23:00:00+00:00",
+        "observed_at": "2026-12-02T03:00:59.280009+03:30",
         "engine_version": 57
       }
     },
-    "first_event": null,
-    "first_event_time": null,
-    "mfe_percent": 0.0,
-    "mae_percent": 0.0,
+    "first_event": "SL",
+    "first_event_time": "2026-12-01 18:00:00+00:00",
+    "mfe_percent": 0.7258,
+    "mae_percent": 2.7235,
     "reasons": [
       "Price above EMA200",
       "EMA9 > EMA21",
@@ -27571,9 +27584,14 @@
     },
     "tp1_reached": false,
     "tp2_reached": false,
-    "sl_reached": false,
+    "sl_reached": true,
     "ambiguous_event": false,
-    "performance": {},
-    "outcome_engine_version": 57
+    "performance": {
+      "mfe_percent": 0.7258,
+      "mae_percent": 2.7235
+    },
+    "outcome_engine_version": 57,
+    "outcome_reason": "stop_loss_touched",
+    "finalized_at": "2026-12-02T03:00:59.281137+03:30"
   }
 ]
