@@ -11,7 +11,7 @@ def portfolio_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
     cash = float(initial_cash)
     positions = {}
     active_symbols = set()
-    accepted, rejected, parsed = [], [], []
+    accepted, rejected, excluded, parsed = [], [], [], []
     equity_rows = []
     realized_by_symbol = {}
     peak = float(initial_cash)
@@ -58,6 +58,17 @@ def portfolio_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
         for trade in sorted(entries.get(now, []),
                             key=lambda t: (-float(t.get("score", 0) or 0),
                                            str(t.get("symbol", "")))):
+            side = str(trade.get("side", "BUY")).upper()
+            if side != "BUY":
+                # Binance Spot cannot open a short. Keep the directional signal
+                # result in the candidate report, but never book it as portfolio PnL.
+                trade["portfolio_status"] = "EXCLUDED"
+                trade["portfolio_reject_reason"] = (
+                    "SPOT_SELL_SIGNAL_NOT_EXECUTABLE_AS_ENTRY"
+                    if side == "SELL" else "NON_BUY_SIGNAL_NOT_EXECUTABLE_IN_SPOT_LEDGER"
+                )
+                excluded.append(trade)
+                continue
             symbol = str(trade.get("symbol", ""))
             if symbol in active_symbols:
                 trade["portfolio_status"] = "REJECTED"
@@ -120,7 +131,6 @@ def portfolio_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
                 "notional": notional,
                 "entry": entry,
                 "mark": entry,
-                "side": str(trade.get("side", "BUY")).upper(),
                 "net_pct": float(trade["net_pct"]),
                 "cost_pct": float(trade.get("cost_pct", 0) or 0),
                 "exit_dt": trade["_exit_dt"],
@@ -132,10 +142,11 @@ def portfolio_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
 
         # Mark open positions using candle closes and round-trip cost estimates.
         for position in positions.values():
+            # Only BUY positions can enter this Spot ledger; SELL signals are
+            # directional diagnostics and are excluded before capital allocation.
             gross_pct = (
-                (position["mark"] - position["entry"]) / position["entry"] * 100
-                if position["side"] == "BUY"
-                else (position["entry"] - position["mark"]) / position["entry"] * 100
+                (position["mark"] - position["entry"])
+                / position["entry"] * 100
             )
             position["unrealized_pnl"] = (
                 position["notional"] * (gross_pct - position["cost_pct"]) / 100
@@ -179,7 +190,7 @@ def portfolio_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
         realized_by_symbol[symbol] = realized_by_symbol.get(symbol, 0.0) + pnl
 
     final_equity = cash
-    status_by_id = {t["_id"]: t for t in accepted + rejected}
+    status_by_id = {t["_id"]: t for t in accepted + rejected + excluded}
     for trade in parsed:
         status = status_by_id.get(trade["_id"])
         if status:
@@ -199,6 +210,7 @@ def portfolio_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
             "candidate_trades": sum(str(t.get("symbol", "")) == symbol for t in parsed),
             "accepted_trades": len(trades),
             "rejected_trades": sum(str(t.get("symbol", "")) == symbol for t in rejected),
+            "excluded_trades": sum(str(t.get("symbol", "")) == symbol for t in excluded),
             "realized_pnl_usdt": round(realized_by_symbol.get(symbol, 0.0), 6),
             "win_rate_pct": round(
                 sum(float(t.get("net_pct", 0)) > 0 for t in trades) / len(trades) * 100, 3
@@ -219,11 +231,13 @@ def portfolio_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
         "candidate_trades": len(parsed),
         "accepted_trades": len(accepted),
         "rejected_trades": len(rejected),
+        "excluded_trades": len(excluded),
+        "portfolio_eligible_trades": len(parsed) - len(excluded),
         "capital_utilization_max_pct": round(max_utilization, 6),
         "gross_exposure_max_pct_equity": round(max_gross_exposure_pct_equity, 6),
         "risk_per_trade_pct_of_equity": risk_pct,
         "max_position_pct_of_equity": max_position_pct,
-        "execution_model": "one shared cash account; no leverage; position size is min(1% equity risk / stop distance, position cap, free cash); open positions marked to market at historical hourly closes; fees/slippage included",
+        "execution_model": "Binance Spot long-only shared cash account; BUY positions only; SELL/other directional signals remain in candidate diagnostics but are excluded from portfolio capital and PnL; no short leverage; fees/slippage included",
         "per_symbol": per_symbol,
     }
 
@@ -330,4 +344,20 @@ def portfolio_ledger_self_test(out_dir):
         assert curve["equity_usdt"].min() <= expected_equity + 1e-5
         assert curve["drawdown_pct"].max() >= expected_drawdown - 1e-4
 
-    print("PORTFOLIO_LEDGER_SELF_TEST: PASS (simultaneous allocation, capital release, fee scaling, drawdown)")
+    # 6) SELL is a directional Spot signal, never a short position in the cash ledger.
+    with tempfile.TemporaryDirectory() as d:
+        sell = make_trade("SELLUSDT", t0, t2, 8.0, score=99)
+        sell["side"] = "SELL"
+        r = portfolio_ledger([sell], d, initial_cash=1000, risk_pct=100,
+                             max_position_pct=100)
+        assert r["accepted_trades"] == 0
+        assert r["rejected_trades"] == 0
+        assert r["excluded_trades"] == 1
+        assert r["portfolio_eligible_trades"] == 0
+        assert abs(r["final_equity_usdt"] - 1000.0) < 1e-6
+        rows = pd.read_csv(Path(d) / "portfolio_trades.csv")
+        assert rows.iloc[0]["portfolio_status"] == "EXCLUDED"
+        assert rows.iloc[0]["portfolio_reject_reason"] == "SPOT_SELL_SIGNAL_NOT_EXECUTABLE_AS_ENTRY"
+        assert pd.isna(rows.iloc[0].get("portfolio_pnl_usdt", float("nan")))
+
+    print("PORTFOLIO_LEDGER_SELF_TEST: PASS (simultaneous allocation, capital release, fee scaling, drawdown, Spot SELL exclusion)")
