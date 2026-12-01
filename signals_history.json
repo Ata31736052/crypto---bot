@@ -27103,7 +27103,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 12:00:00+00:00",
         "window_end": "2026-12-01 13:00:00+00:00",
-        "observed_at": "2026-12-01T18:00:58.666273+03:30",
+        "observed_at": "2026-12-01T19:01:00.212124+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27116,7 +27116,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 12:00:00+00:00",
         "window_end": "2026-12-01 14:00:00+00:00",
-        "observed_at": "2026-12-01T18:00:58.667673+03:30",
+        "observed_at": "2026-12-01T19:01:00.214088+03:30",
         "engine_version": 57
       }
     },
@@ -27201,7 +27201,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 12:00:00+00:00",
         "window_end": "2026-12-01 13:00:00+00:00",
-        "observed_at": "2026-12-01T18:00:58.813329+03:30",
+        "observed_at": "2026-12-01T19:01:00.331775+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27214,7 +27214,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 12:00:00+00:00",
         "window_end": "2026-12-01 14:00:00+00:00",
-        "observed_at": "2026-12-01T18:00:58.814879+03:30",
+        "observed_at": "2026-12-01T19:01:00.334268+03:30",
         "engine_version": 57
       }
     },
@@ -27301,7 +27301,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 12:00:00+00:00",
         "window_end": "2026-12-01 13:00:00+00:00",
-        "observed_at": "2026-12-01T18:00:58.960416+03:30",
+        "observed_at": "2026-12-01T19:01:00.452232+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27314,7 +27314,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 12:00:00+00:00",
         "window_end": "2026-12-01 14:00:00+00:00",
-        "observed_at": "2026-12-01T18:00:58.961888+03:30",
+        "observed_at": "2026-12-01T19:01:00.454163+03:30",
         "engine_version": 57
       }
     },
@@ -27371,5 +27371,71 @@
     "ambiguous_event": false,
     "performance": {},
     "outcome_engine_version": 57
+  },
+  {
+    "timestamp": "2026-12-01T19:01:37.017264+03:30",
+    "symbol": "SPCXB",
+    "signal": "BUY",
+    "score": 95,
+    "strength": "STRONG",
+    "price": 139.16,
+    "entry": 139.16,
+    "stop_loss": 137.40273099632637,
+    "tp1": 142.32308420661252,
+    "tp2": 143.3774456088167,
+    "rsi": 65.96369095582376,
+    "adx": 45.56540179708858,
+    "volume_ratio": 5.8491161211215195,
+    "atr_percent": 0.8370339162016007,
+    "btc_regime": "MIXED_BULLISH_1H",
+    "candle_time": "2026-12-01 14:00:00+00:00",
+    "outcome_status": "OPEN",
+    "outcome_created_at": "2026-12-01T19:01:37.017273+03:30",
+    "horizons": {},
+    "first_event": null,
+    "first_event_time": null,
+    "outcome_reason": null,
+    "mfe_percent": 0.0,
+    "mae_percent": 0.0,
+    "reasons": [
+      "Price above EMA200",
+      "EMA9 > EMA21",
+      "ADX strong bullish (45.6)",
+      "RSI healthy (66.0)",
+      "MACD bullish",
+      "Strong volume 5.85x",
+      "Bullish candle",
+      "ATR suitable 0.84%",
+      "BTC MIXED_BULLISH_1H",
+      "Bullish price structure",
+      "4H trend bullish",
+      "Professional filter: directional structure",
+      "Professional filter: ADX/DI",
+      "Professional filter: lower-timeframe confirmation not required for 1H TREND",
+      "Professional filter: volume/momentum",
+      "Professional filter: multi-timeframe context",
+      "Professional filter: trade structure/R:R",
+      "Professional quality grade: A+"
+    ],
+    "htf_gate_observation": {
+      "valid_alignment": 1,
+      "legacy_alignment": 1,
+      "required_alignment": 1,
+      "valid_gate_pass": true,
+      "legacy_gate_pass": true,
+      "statuses": [
+        "4H=ALIGNED",
+        "Daily=INVALID"
+      ],
+      "status_counts": {
+        "ALIGNED": 1,
+        "OPPOSED": 0,
+        "NEUTRAL": 0,
+        "MISSING": 0,
+        "INVALID": 1,
+        "SHORT_DATA": 0
+      },
+      "professional_filter": "PASSED"
+    }
   }
 ]
