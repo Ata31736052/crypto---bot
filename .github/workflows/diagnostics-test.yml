@@ -49,9 +49,9 @@ jobs:
               'shared divergence self-test exists': 'def run_divergence_reuse_self_test():' in source,
               'missing hourly candles fail closed': 'def _outcome_window_has_complete_candles(' in source,
               'finite OHLCV validation exists': 'def validate_finite_ohlcv(' in Path('historical_backtest.py').read_text(encoding='utf-8'),
-              'score gate unchanged': re.search(r'^PRO_MIN_SCORE\\s*=\\s*90\\s*$', source, re.M) is not None,
-              'ADX gate unchanged': re.search(r'^PRO_MIN_1H_ADX\\s*=\\s*23\\.0\\s*$', source, re.M) is not None,
-              'volume gate unchanged': re.search(r'^PRO_MIN_VOLUME_RATIO\\s*=\\s*1\\.35\\s*$', source, re.M) is not None,
+              'score gate unchanged': re.search(r'^PRO_MIN_SCORE\s*=\s*90\s*$', source, re.M) is not None,
+              'ADX gate unchanged': re.search(r'^PRO_MIN_1H_ADX\s*=\s*23\.0\s*$', source, re.M) is not None,
+              'volume gate unchanged': re.search(r'^PRO_MIN_VOLUME_RATIO\s*=\s*1\.35\s*$', source, re.M) is not None,
           }
           if 'v63.14.21-early-entry-guard-20261012' in source:
               checks.update({
