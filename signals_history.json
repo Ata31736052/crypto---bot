@@ -26972,7 +26972,20 @@
         "sl_reached": false,
         "window_start": "2026-12-01 00:00:00+00:00",
         "window_end": "2026-12-01 01:00:00+00:00",
-        "observed_at": "2026-12-01T05:00:56.356570+03:30",
+        "observed_at": "2026-12-01T06:00:59.326567+03:30",
+        "engine_version": 57
+      },
+      "2h": {
+        "close": 139.33,
+        "change_percent": -0.0072,
+        "mfe_percent": 0.689,
+        "mae_percent": 0.3588,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-01 00:00:00+00:00",
+        "window_end": "2026-12-01 02:00:00+00:00",
+        "observed_at": "2026-12-01T06:00:59.327610+03:30",
         "engine_version": 57
       }
     },
