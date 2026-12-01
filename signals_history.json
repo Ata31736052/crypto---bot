@@ -27092,10 +27092,23 @@
     "candle_time": "2026-12-01 11:00:00+00:00",
     "outcome_status": "OPEN",
     "outcome_created_at": "2026-12-01T16:01:47.378410+03:30",
-    "horizons": {},
+    "horizons": {
+      "1h": {
+        "close": 664.72,
+        "change_percent": -0.0316,
+        "mfe_percent": 0.1293,
+        "mae_percent": 0.1128,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-01 12:00:00+00:00",
+        "window_end": "2026-12-01 13:00:00+00:00",
+        "observed_at": "2026-12-01T17:00:56.166991+03:30",
+        "engine_version": 57
+      }
+    },
     "first_event": null,
     "first_event_time": null,
-    "outcome_reason": null,
     "mfe_percent": 0.0,
     "mae_percent": 0.0,
     "reasons": [
@@ -27137,7 +27150,13 @@
         "SHORT_DATA": 0
       },
       "professional_filter": "PASSED"
-    }
+    },
+    "tp1_reached": false,
+    "tp2_reached": false,
+    "sl_reached": false,
+    "ambiguous_event": false,
+    "performance": {},
+    "outcome_engine_version": 57
   },
   {
     "timestamp": "2026-12-01T16:01:47.541999+03:30",
@@ -27158,10 +27177,23 @@
     "candle_time": "2026-12-01 11:00:00+00:00",
     "outcome_status": "OPEN",
     "outcome_created_at": "2026-12-01T16:01:47.542007+03:30",
-    "horizons": {},
+    "horizons": {
+      "1h": {
+        "close": 3659.8,
+        "change_percent": -0.0603,
+        "mfe_percent": 0.272,
+        "mae_percent": 0.2742,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-01 12:00:00+00:00",
+        "window_end": "2026-12-01 13:00:00+00:00",
+        "observed_at": "2026-12-01T17:00:56.333273+03:30",
+        "engine_version": 57
+      }
+    },
     "first_event": null,
     "first_event_time": null,
-    "outcome_reason": null,
     "mfe_percent": 0.0,
     "mae_percent": 0.0,
     "reasons": [
@@ -27205,7 +27237,13 @@
         "SHORT_DATA": 0
       },
       "professional_filter": "PASSED"
-    }
+    },
+    "tp1_reached": false,
+    "tp2_reached": false,
+    "sl_reached": false,
+    "ambiguous_event": false,
+    "performance": {},
+    "outcome_engine_version": 57
   },
   {
     "timestamp": "2026-12-01T16:01:47.698141+03:30",
@@ -27226,10 +27264,23 @@
     "candle_time": "2026-12-01 11:00:00+00:00",
     "outcome_status": "OPEN",
     "outcome_created_at": "2026-12-01T16:01:47.698150+03:30",
-    "horizons": {},
+    "horizons": {
+      "1h": {
+        "close": 3657.93,
+        "change_percent": -0.0825,
+        "mfe_percent": 0.2379,
+        "mae_percent": 0.3092,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-01 12:00:00+00:00",
+        "window_end": "2026-12-01 13:00:00+00:00",
+        "observed_at": "2026-12-01T17:00:56.496052+03:30",
+        "engine_version": 57
+      }
+    },
     "first_event": null,
     "first_event_time": null,
-    "outcome_reason": null,
     "mfe_percent": 0.0,
     "mae_percent": 0.0,
     "reasons": [
@@ -27274,6 +27325,12 @@
         "SHORT_DATA": 0
       },
       "professional_filter": "PASSED"
-    }
+    },
+    "tp1_reached": false,
+    "tp2_reached": false,
+    "sl_reached": false,
+    "ambiguous_event": false,
+    "performance": {},
+    "outcome_engine_version": 57
   }
 ]
