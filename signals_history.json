@@ -26972,7 +26972,7 @@
         "sl_reached": false,
         "window_start": "2026-12-01 00:00:00+00:00",
         "window_end": "2026-12-01 01:00:00+00:00",
-        "observed_at": "2026-12-01T07:01:00.596225+03:30",
+        "observed_at": "2026-12-01T08:00:56.610465+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -26985,7 +26985,20 @@
         "sl_reached": false,
         "window_start": "2026-12-01 00:00:00+00:00",
         "window_end": "2026-12-01 02:00:00+00:00",
-        "observed_at": "2026-12-01T07:01:00.597374+03:30",
+        "observed_at": "2026-12-01T08:00:56.611339+03:30",
+        "engine_version": 57
+      },
+      "4h": {
+        "close": 145.19,
+        "change_percent": 4.1984,
+        "mfe_percent": 4.2701,
+        "mae_percent": 0.3588,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-01 00:00:00+00:00",
+        "window_end": "2026-12-01 04:00:00+00:00",
+        "observed_at": "2026-12-01T08:00:56.612131+03:30",
         "engine_version": 57
       }
     },
