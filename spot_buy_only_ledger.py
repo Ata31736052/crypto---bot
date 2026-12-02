@@ -331,6 +331,8 @@ def spot_buy_only_self_test():
         assert result["fees_usdt"] > 0, result
         trades = pd.read_csv(Path(temp_dir) / "spot-buy-only-trades.csv")
         assert "IGNORED_NON_BUY" not in set(trades["portfolio_status"].dropna())
+        ignored = pd.read_csv(Path(temp_dir) / "spot-buy-only-ignored-signals.csv")
+        assert len(ignored) == 1 and str(ignored.iloc[0]["side"]).upper() == "SELL"
         equity = pd.read_csv(Path(temp_dir) / "spot-buy-only-equity.csv")
         assert (equity["cash_usdt"] >= -1e-7).all()
         assert (equity["inventory_value_usdt"] >= -1e-7).all()
