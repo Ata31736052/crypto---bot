@@ -285,6 +285,11 @@ def spot_buy_only_ledger(candidates, out_dir, initial_cash=1000.0, risk_pct=1.0,
             if not key.startswith("_") and key != "path"
         })
     pd.DataFrame(output_rows).to_csv(out_dir / "spot-buy-only-trades.csv", index=False)
+    ignored_rows = [r for r in records if r.get("portfolio_status") == "IGNORED_NON_BUY"]
+    pd.DataFrame([{key: value for key, value in trade.items() if not key.startswith("_")}
+                  for trade in ignored_rows]).to_csv(
+        out_dir / "spot-buy-only-ignored-signals.csv", index=False
+    )
     pd.DataFrame(equity_rows).to_csv(out_dir / "spot-buy-only-equity.csv", index=False)
     (out_dir / "spot-buy-only-summary.json").write_text(
         __import__("json").dumps(summary, indent=2), encoding="utf-8"
