@@ -33,8 +33,9 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Compile and run offline self-tests only
         run: |
-          python -m py_compile main.py historical_backtest.py portfolio_ledger.py
+          python -m py_compile main.py historical_backtest.py historical_universe.py portfolio_ledger.py
           python - <<'PY'
+          python -m unittest discover -s tests -p 'test_historical_universe.py' -v
           from pathlib import Path
           s = Path("historical_backtest.py").read_text()
           assert "main.analyze_one_symbol(" in s
