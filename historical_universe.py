@@ -343,6 +343,11 @@ def build_point_in_time_universe(
         "archive_failures": 0,
         "historical_point_in_time": True,
         "lookahead_free": True,
+        "snapshot_count": len(hourly_snapshots),
+        "first_snapshot_utc": next(iter(hourly_snapshots)),
+        "last_snapshot_utc": next(reversed(hourly_snapshots)),
+        "coverage_hours": len(hourly_snapshots),
+        "historical_tradability_proxy": "Binance Vision archived hourly Spot candles; not an exchangeInfo status history",
         "known_limitations": [
             "Historical tradability is inferred from Binance Vision archived hourly candles, not archived exchangeInfo status snapshots.",
             "A symbol must have 24 consecutive archived hourly candles; any missing hour invalidates that 24h volume window.",
