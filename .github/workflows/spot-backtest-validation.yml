@@ -15,7 +15,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       PYTHONUNBUFFERED: "1"
       TELEGRAM_TOKEN: ""
@@ -31,19 +31,23 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-      - name: Compile and run offline self-tests only
+      - name: Compile and run isolated Spot and historical-universe tests
         run: |
-          python -m py_compile main.py historical_backtest.py historical_universe.py portfolio_ledger.py
-          python - <<'PY'
+          python -m py_compile main.py historical_backtest.py historical_universe.py portfolio_ledger.py spot_position_manager.py spot_backtest_replay.py spot_event_ledger.py
           python -m unittest discover -s tests -p 'test_historical_universe.py' -v
+          python -m unittest discover -s tests -p 'test_spot_backtest_replay.py' -v
+          python -m unittest discover -s tests -p 'test_spot_event_ledger.py' -v
+          python - <<'PY'
           from pathlib import Path
           s = Path("historical_backtest.py").read_text()
           assert "main.analyze_one_symbol(" in s
-          assert "next 1H candle open" in s
-          assert "portfolio_ledger" in s
+          assert "build_point_in_time_universe(" in s
+          assert "hourly_snapshot_sets" in s
+          assert "simulate_spot_buy(" in s
+          assert "spot_event_ledger(" in s
+          assert "CLOSE_EXISTING_SPOT_POSITION" in s
           assert "WARMUP_DAYS = 250" in s and "WARMUP_BARS = 200" in s
           assert "validate_warmup" in s
-          assert "main.get_scan_coins()" in s and "universe_source" in s
           assert "BACKTEST_END_TIME" in s
           from historical_backtest import (
               validate_warmup_self_test,
@@ -65,7 +69,11 @@ jobs:
           closed_end_cutoff_self_test()
           boundary_execution_candle_self_test()
           finite_ohlcv_self_test()
+          from spot_position_manager import spot_exit_self_test
+          spot_exit_self_test()
           from portfolio_ledger import portfolio_ledger_self_test
           portfolio_ledger_self_test("validation-results")
-          print("Spot long-only and offline backtest self-tests: PASS")
+          from spot_event_ledger import spot_event_ledger_self_test
+          spot_event_ledger_self_test("validation-results")
+          print("Spot long-only, event-ledger, and historical-universe validation: PASS")
           PY
