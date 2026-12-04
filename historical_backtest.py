@@ -445,6 +445,32 @@ def make_spot_sell_close(symbol, signal_time, entry_bar, signal, fee_bps, slippa
     }
 
 
+def simulate_spot_signal(symbol, signal_time, entry_index, candles, signal,
+                         fee_bps, slippage_bps, evaluation_time):
+    """Simulate BUY lifecycle or emit a SELL instruction that only closes an open Spot position."""
+    side=str(signal.get("signal","")).upper()
+    if side=="BUY":
+        return simulate_spot_buy(
+            symbol,signal_time,entry_index,candles,signal,
+            fee_bps=fee_bps,slippage_bps=slippage_bps,
+            evaluation_time=evaluation_time,
+            trend_invalidated_fn=lambda candle,_idx: (
+                float(candle.get("close",0) or 0)>0
+                and float(candle.get("ema21",0) or 0)>0
+                and float(candle.get("close",0))<float(candle.get("ema21",0))
+                and float(candle.get("macd_hist",0) or 0)<0
+            )
+        )[0]
+    if side=="SELL":
+        if entry_index<0 or entry_index>=len(candles):
+            return None
+        return make_spot_sell_close(
+            symbol,signal_time,candles.iloc[entry_index],signal,
+            fee_bps,slippage_bps
+        )
+    return None
+
+
 def spot_long_only_self_test():
     sample = {
         "signal": {"symbol": "ETHUSDT", "signal": "BUY"},
@@ -1028,11 +1054,12 @@ def run():
                 finally:
                     main.prepare_symbol_data=original_prepare
                     main.get_live_price=original_live_price
-                candidates, ignored_sells = spot_candidates_from_scan(scan)
-                if SPOT_LONG_ONLY:
-                    diagnostics["sell_signals_ignored_spot"] += ignored_sells
-                    if ignored_sells and not candidates:
-                        diagnostics["sell_only_signal_candles"] += 1
+                candidates = spot_candidates_from_scan(scan)
+                diagnostics["sell_close_signals_detected"] += sum(
+                    str(item.get("signal","")).upper()=="SELL" for item in candidates
+                )
+                if candidates and all(str(item.get("signal","")).upper()=="SELL" for item in candidates):
+                    diagnostics["sell_only_signal_candles"] += 1
                 if not candidates:
                     diagnostics["no_signal"] += 1
                     trace=(scan.get("symbol_trace",{}) if isinstance(scan,dict) else {}) or {}
@@ -1040,9 +1067,7 @@ def run():
                         diagnostics["first_no_signal_reasons"].append({"symbol":sym,"time":str(close_time),"first_rejection":trace.get("first_rejection"),"final_rejection":trace.get("final_rejection"),"error":scan.get("error") if isinstance(scan,dict) else "invalid scan result"})
                     continue
 
-                # Build independent candidate streams: choose the strongest candidate
-                # within each engine at this timestamp, not one global winner. This avoids
-                # contaminating TREND-vs-REVERSAL results with cross-engine selection bias.
+                # Select the strongest signal within each engine for independent cash-ledger comparisons.
                 by_engine={}
                 for candidate in candidates:
                     engine_name=str(candidate.get("engine",candidate.get("signal_mode","UNKNOWN"))).upper()
@@ -1053,37 +1078,33 @@ def run():
                     if previous is None or rank>previous[0]:
                         by_engine[engine_name]=(rank,candidate)
                 for engine_name,(_,engine_candidate) in by_engine.items():
-                    if i <= engine_last_exit.get(engine_name,idx-1):
-                        continue
-                    engine_side=str(engine_candidate.get("signal","NO_SIGNAL")).upper()
-                    engine_trade,engine_exit_i=simulate(
-                        sym,engine_side,c.open_time,i+1,h1,float(c.get("atr",0) or 0),
-                        engine_candidate.get("score",0),engine_candidate.get("strength",""),engine_candidate
+                    engine_trade=simulate_spot_signal(
+                        sym,c.close_time,i+1,h1,engine_candidate,
+                        FEE_BPS,SLIPPAGE_BPS,end+pd.Timedelta(hours=73)
                     )
                     if engine_trade:
                         engine_trade["engine"]=engine_name
                         engine_trade["signal_mode"]=engine_candidate.get("signal_mode","UNKNOWN")
                         engine_trade["btc_regime"]=btc_regime.get("combined","UNKNOWN")
-                        engine_trade.update(signal_diagnostics(data["1h"],engine_side))
+                        engine_trade.update(signal_diagnostics(data["1h"],str(engine_candidate.get("signal","")).upper()))
                         engine_candidate_trades.setdefault(engine_name,[]).append(engine_trade)
-                        engine_last_exit[engine_name]=engine_exit_i
 
-                # Primary baseline remains the production-style single strongest candidate.
-                if i <= baseline_last_exit:
-                    continue
+                # Primary baseline uses the strongest signal. BUY opens; SELL only closes an existing long Spot position.
                 result=max(candidates,key=lambda x:(float(x.get("professional_quality_score",0) or 0),float(x.get("score",0) or 0),1 if x.get("strength")=="STRONG" else 0))
                 side=str(result.get("signal","NO_SIGNAL")).upper()
                 diagnostics["signals_before_execution"] += 1
-                # Anti-chase remains diagnostic-only and cannot veto the baseline.
                 location_diag=signal_diagnostics(data["1h"],side)
-                trade,exit_i=simulate(sym,side,c.open_time,i+1,h1,float(c.get("atr",0) or 0),result.get("score",0),result.get("strength",""),result)
+                trade=simulate_spot_signal(
+                    sym,c.close_time,i+1,h1,result,FEE_BPS,SLIPPAGE_BPS,
+                    end+pd.Timedelta(hours=73)
+                )
                 if trade:
                     trade.update(location_diag)
                     trade["engine"]=str(result.get("engine",result.get("signal_mode","UNKNOWN"))).upper()
                     trade["signal_mode"]=result.get("signal_mode","UNKNOWN")
                     trade["btc_regime"]=btc_regime.get("combined","UNKNOWN")
-                    trades.append(trade); baseline_last_exit=exit_i
-                    print(f"TRADE {sym} {side} {trade['signal_time']} engine={trade['engine']} net={trade['net_pct']}% {trade['exit_reason']}",flush=True)
+                    trades.append(trade)
+                    print(f"SPOT {sym} {side} {trade['signal_time']} engine={trade['engine']} {trade.get('exit_reason',trade.get('portfolio_instruction',''))}",flush=True)
         except Exception as exc:
             errors.append({"symbol":sym,"error":str(exc)}); print("ERROR",sym,exc,flush=True)
     columns=["symbol","side","signal_time","entry_time","entry","stop_loss","tp1","tp2","exit_time","exit","exit_reason","gross_pct","cost_pct","net_pct","bars_held","score","strength","btc_regime","engine","signal_mode","signal_close","signal_atr","atr_pct","rsi","adx","volume_ratio","ema21_extension_atr","room_to_obstacle_atr","directional_move_6h_pct","directional_move_12h_pct","directional_move_24h_pct","range_position_20","entry_guard_allowed","entry_guard_reason"]
