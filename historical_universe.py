@@ -269,12 +269,18 @@ def build_point_in_time_universe(
     frames_by_symbol = {}
     failures = []
     current_month = pd.Timestamp.now(tz="UTC").strftime("%Y-%m")
+    last_requested_month = months[-1]
+    # Monthly Binance Vision archives can lag for the most recently completed
+    # month. Fall back to daily archives for that final requested month as well
+    # as the live month, otherwise the tail of a historical window can become
+    # a block of empty hourly snapshots despite daily files being available.
+    daily_fallback_months = {current_month, last_requested_month}
     tasks = [(symbol, month) for symbol in candidates for month in months]
     with ThreadPoolExecutor(max_workers=max(1, int(max_workers))) as pool:
         future_map = {
             pool.submit(
                 _download_hourly_month, symbol, month, cache_dir,
-                allow_daily_fallback=(symbol in daily_symbols and month == current_month),
+                allow_daily_fallback=(symbol in daily_symbols and month in daily_fallback_months),
                 daily_start=volume_start, daily_end=volume_end,
             ): (symbol, month)
             for symbol, month in tasks
@@ -338,6 +344,8 @@ def build_point_in_time_universe(
         "min_quote_volume_usdt": float(min_quote_volume_usdt),
         "max_symbols_per_snapshot": int(max_symbols),
         "candidate_symbol_count": len(candidates),
+        "daily_archive_symbol_count": len(daily_symbols),
+        "daily_fallback_months": sorted(daily_fallback_months),
         "symbols_with_usable_24h_windows": len(symbols_with_usable_windows),
         "selected_union_count": len(selected_union),
         "archive_failures": 0,
