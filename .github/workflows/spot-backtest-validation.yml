@@ -51,6 +51,7 @@ jobs:
           assert "BACKTEST_END_TIME" in s
           from historical_backtest import (
               validate_warmup_self_test,
+              dynamic_warmup_self_test,
               warmup_exclusion_self_test,
               spot_long_only_self_test,
               simulate_self_test,
@@ -61,6 +62,7 @@ jobs:
               finite_ohlcv_self_test,
           )
           validate_warmup_self_test()
+          dynamic_warmup_self_test()
           warmup_exclusion_self_test()
           spot_long_only_self_test()
           simulate_self_test()
