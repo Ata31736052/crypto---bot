@@ -1,6 +1,11 @@
 name: Historical Binance Backtest | 180D | Offline Signals
 on:
-  # 180-day replay is manual-only; PR validation is handled by lightweight diagnostics.
+  # One-shot exact Run 160 replay is triggered by its dedicated marker file.
+  push:
+    branches:
+      - fix/spot-long-only-backtest-20261204
+    paths:
+      - ".github/workflows/run160-spot-replay.trigger"
   workflow_dispatch:
     inputs:
       days:
@@ -29,6 +34,7 @@ on:
         default: "2026-11-14T06:00:00Z"
         type: string
 permissions:
+  actions: read
   contents: read
 concurrency:
   # Keep repeated fixed-window benchmark runs independent; never cancel a prior sample.
@@ -46,7 +52,7 @@ jobs:
       BACKTEST_INITIAL_CAPITAL_USDT: "1000"
       BACKTEST_RISK_PCT: "1.0"
       BACKTEST_MAX_POSITION_PCT: "100"
-      BACKTEST_END_TIME: ${{ github.event.inputs.end_time || '' }}
+      BACKTEST_END_TIME: ${{ github.event.inputs.end_time || '2026-11-14T06:00:00Z' }}
       PYTHONUNBUFFERED: "1"
       TELEGRAM_TOKEN: ""
       TELEGRAM_CHAT_ID: ""
