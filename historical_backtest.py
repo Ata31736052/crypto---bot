@@ -6,6 +6,9 @@ import pandas as pd
 import requests
 import main
 from portfolio_ledger import portfolio_ledger, portfolio_ledger_self_test
+from historical_universe import build_point_in_time_universe
+from spot_backtest_replay import simulate_spot_buy
+from spot_event_ledger import spot_event_ledger, spot_event_ledger_self_test
 
 BASE = os.getenv("BINANCE_BASE_URL", "https://data-api.binance.vision")
 SYMBOL_OVERRIDE = [s.strip().upper().replace("/", "").replace("-", "") for s in os.getenv("BACKTEST_SYMBOLS", "").split(",") if s.strip()]
@@ -399,29 +402,47 @@ def spot_entry_candidates(candidates):
 
 
 def spot_candidates_from_scan(scan):
-    """Normalize production-engine output, then enforce the Spot entry direction."""
+    """Normalize production-engine output while preserving SELL as a close-only instruction."""
     selected = scan.get("signal") if isinstance(scan, dict) else None
     higher = scan.get("higher_signals", []) if isinstance(scan, dict) else []
-    raw = [
+    return [
         item for item in [selected] + (higher if isinstance(higher, list) else [])
         if isinstance(item, dict)
         and str(item.get("signal", "")).upper() in ("BUY", "SELL")
     ]
-    return spot_entry_candidates(raw)
 
 
 def assert_spot_long_only_trades(trades, context="portfolio"):
-    """Fail closed if any short-side candidate reaches a cash Spot ledger."""
+    """Fail closed unless each SELL is explicitly a close of an existing Spot position."""
     invalid = [
         trade for trade in trades
-        if str(trade.get("side", "")).upper() != "BUY"
+        if str(trade.get("side", "")).upper() not in ("BUY", "SELL")
+        or (str(trade.get("side", "")).upper() == "SELL"
+            and trade.get("portfolio_instruction") != "CLOSE_EXISTING_SPOT_POSITION")
     ]
     if invalid:
         sides = sorted({str(trade.get("side", "MISSING")) for trade in invalid})
-        raise AssertionError(
-            f"{context} received non-BUY trades in Spot mode: {sides}"
-        )
+        raise AssertionError(f"{context} received an invalid Spot instruction: {sides}")
     return True
+
+
+def make_spot_sell_close(symbol, signal_time, entry_bar, signal, fee_bps, slippage_bps):
+    """Create a SELL instruction that can only close an already-open long Spot position."""
+    raw_fill = float(entry_bar["open"])
+    if not math.isfinite(raw_fill) or raw_fill <= 0:
+        return None
+    fill = raw_fill * (1.0 - max(0.0, float(slippage_bps)) / 10000.0)
+    return {
+        "symbol": str(symbol).upper(), "side": "SELL",
+        "signal_time": pd.Timestamp(signal_time).isoformat(),
+        "entry_time": pd.Timestamp(entry_bar["open_time"]).isoformat(),
+        "raw_entry": raw_fill, "entry": fill,
+        "score": signal.get("score", 0), "strength": signal.get("strength", ""),
+        "engine": str(signal.get("engine", signal.get("signal_mode", "UNKNOWN"))).upper(),
+        "signal_mode": signal.get("signal_mode", "UNKNOWN"),
+        "fee_bps_per_side": max(0.0, float(fee_bps)),
+        "portfolio_instruction": "CLOSE_EXISTING_SPOT_POSITION",
+    }
 
 
 def spot_long_only_self_test():
@@ -434,18 +455,20 @@ def spot_long_only_self_test():
             None,
         ],
     }
-    entries, ignored_sells = spot_candidates_from_scan(sample)
+    candidates = spot_candidates_from_scan(sample)
+    entries, ignored_sells = spot_entry_candidates(candidates)
     assert [item["symbol"] for item in entries] == ["ETHUSDT", "BNBUSDT"]
     assert ignored_sells == 1
+    close_instruction = {"side": "SELL", "portfolio_instruction": "CLOSE_EXISTING_SPOT_POSITION"}
     assert assert_spot_long_only_trades(
-        [{"side": item["signal"]} for item in entries], "self-test"
+        [{"side": item["signal"]} for item in entries] + [close_instruction], "self-test"
     ) is True
     try:
         assert_spot_long_only_trades([{"side": "SELL"}], "self-test")
     except AssertionError:
         pass
     else:
-        raise AssertionError("Spot guard must reject a SELL trade before portfolio accounting")
+        raise AssertionError("A SELL without an existing-position close instruction must be rejected")
     print("SPOT_LONG_ONLY_ENTRY_SELF_TEST: PASS")
     return True
 
