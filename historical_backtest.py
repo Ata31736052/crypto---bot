@@ -1107,53 +1107,36 @@ def run():
                     print(f"SPOT {sym} {side} {trade['signal_time']} engine={trade['engine']} {trade.get('exit_reason',trade.get('portfolio_instruction',''))}",flush=True)
         except Exception as exc:
             errors.append({"symbol":sym,"error":str(exc)}); print("ERROR",sym,exc,flush=True)
-    columns=["symbol","side","signal_time","entry_time","entry","stop_loss","tp1","tp2","exit_time","exit","exit_reason","gross_pct","cost_pct","net_pct","bars_held","score","strength","btc_regime","engine","signal_mode","signal_close","signal_atr","atr_pct","rsi","adx","volume_ratio","ema21_extension_atr","room_to_obstacle_atr","directional_move_6h_pct","directional_move_12h_pct","directional_move_24h_pct","range_position_20","entry_guard_allowed","entry_guard_reason"]
-    pd.DataFrame(trades,columns=columns).to_csv(OUT/"trades.csv",index=False)
-    if SPOT_LONG_ONLY:
-        assert_spot_long_only_trades(trades, "primary portfolio")
-        for engine_name, engine_trades in engine_candidate_trades.items():
-            assert_spot_long_only_trades(engine_trades, f"{engine_name} engine portfolio")
-    vals=[float(t["net_pct"]) for t in trades]
+    pd.DataFrame([{k:v for k,v in t.items() if not k.startswith("_")} for t in trades]).to_csv(OUT/"trades.csv",index=False)
+    assert_spot_long_only_trades(trades, "primary portfolio")
+    for engine_name, engine_trades in engine_candidate_trades.items():
+        assert_spot_long_only_trades(engine_trades, f"{engine_name} engine portfolio")
+    vals=[float(t["net_pct"]) for t in trades
+          if str(t.get("side","")).upper()=="BUY" and t.get("net_pct") is not None]
     portfolio_ledger_self_test(OUT)
+    spot_event_ledger_self_test(OUT)
     initial_capital=float(os.getenv("BACKTEST_INITIAL_CAPITAL_USDT","1000"))
     risk_pct=float(os.getenv("BACKTEST_RISK_PCT","1.0"))
     max_position_pct=float(os.getenv("BACKTEST_MAX_POSITION_PCT","100"))
-    portfolio=portfolio_ledger(trades,OUT,initial_cash=initial_capital,risk_pct=risk_pct,max_position_pct=max_position_pct)
-    # Offline-only counterfactuals: replay each engine's candidate stream in its own
-    # shared-cash account. These are diagnostic comparisons, not live filters.
+    portfolio=spot_event_ledger(trades,OUT,initial_cash=initial_capital,risk_pct=risk_pct,max_position_pct=max_position_pct)
+    # Engine-level streams use the same event-driven cash Spot accounting.
     engine_portfolios={}
     for engine_name in sorted(engine_candidate_trades):
-        engine_trades=engine_candidate_trades[engine_name]
         engine_out=OUT/"engine-comparison"/engine_name.lower()
-        engine_portfolios[engine_name]=portfolio_ledger(
-            engine_trades,engine_out,initial_cash=initial_capital,
-            risk_pct=risk_pct,max_position_pct=max_position_pct
+        engine_portfolios[engine_name]=spot_event_ledger(
+            engine_candidate_trades[engine_name],engine_out,
+            initial_cash=initial_capital,risk_pct=risk_pct,max_position_pct=max_position_pct
         )
-    # Split TREND into separate shared-cash BUY and SELL accounts for diagnostics.
-    # Offline only: live signal routing remains unchanged.
-    trend_side_portfolios={}
-    for engine_name, engine_trades in sorted(engine_candidate_trades.items()):
-        if "TREND" not in str(engine_name).upper():
-            continue
-        for trend_side in ("BUY",):
-            side_trades=[t for t in engine_trades if str(t.get("side","")).upper()==trend_side]
-            key=f"{engine_name}:{trend_side}"
-            if side_trades:
-                trend_side_portfolios[key]=portfolio_ledger(
-                    side_trades,OUT/"engine-comparison"/("trend-"+trend_side.lower()),
-                    initial_cash=initial_capital,risk_pct=risk_pct,max_position_pct=max_position_pct
-                )
-            else:
-                trend_side_portfolios[key]={
-                    "initial_capital_usdt":initial_capital,"final_equity_usdt":initial_capital,
-                    "net_pnl_usdt":0.0,"net_return_pct":0.0,"max_drawdown_pct":0.0,
-                    "candidate_trades":0,"accepted_trades":0,"rejected_trades":0,
-                    "note":"No candidate trades for this engine/side in the selected window."
-                }
-    # Run a separate, explicitly experimental comparison. The baseline remains unchanged;
-    # this does not activate the obstacle guard in main.py or the live Telegram scanner.
+    trend_side_portfolios={
+        name:result for name,result in engine_portfolios.items()
+        if "TREND" in str(name).upper()
+    }
+    # Experimental entry-location guard remains a separate comparison only.
     guarded_trades=[t for t in trades if bool(t.get("entry_guard_allowed",True))]
-    guard_portfolio=portfolio_ledger(guarded_trades,OUT/"entry-location-guard",initial_cash=initial_capital,risk_pct=risk_pct,max_position_pct=max_position_pct)
+    guard_portfolio=spot_event_ledger(
+        guarded_trades,OUT/"entry-location-guard",
+        initial_cash=initial_capital,risk_pct=risk_pct,max_position_pct=max_position_pct
+    )
     guard_comparison={"rule":"nearest obstacle in previous 20 closed 1H candles must be at least 0.80 ATR away","baseline_candidate_trades":len(trades),"guard_candidate_trades":len(guarded_trades),"filtered_candidate_trades":len(trades)-len(guarded_trades),"status":"EXPERIMENTAL_COMPARISON_ONLY; not enabled in live engine"}
     perf["stage_seconds"]={k:round(v,4) for k,v in perf["stage_seconds"].items()}
     (OUT/"engine-profile.json").write_text(json.dumps(engine_profile,indent=2),encoding="utf-8")
