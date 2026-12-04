@@ -26,7 +26,7 @@ on:
       end_time:
         description: "Optional fixed UTC end timestamp; blank uses the latest UTC hour boundary (closed-candle cutoff)."
         required: false
-        default: ""
+        default: "2026-11-14T06:00:00Z"
         type: string
 permissions:
   contents: read
@@ -53,14 +53,16 @@ jobs:
       DRY_RUN: "1"
       RUN_ONCE: "0"
       BINANCE_VISION_CACHE: ".cache/binance-vision-universe-180d"
+      BACKTEST_UNIVERSE_DIR: "historical-universe-180d"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - name: Download verified Run 160 point-in-time universe
+        uses: actions/download-artifact@v4
         with:
-          path: .cache/binance-vision-universe-180d
-          key: binance-vision-pit-180d-${{ runner.os }}-v1
-          restore-keys: |
-            binance-vision-pit-180d-${{ runner.os }}-v1-
+          name: historical-spot-universe-180d
+          path: historical-universe-180d
+          run-id: 47267346488
+          github-token: ${{ github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -70,6 +72,9 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Compile and verify offline replay
         run: |
+          python -m unittest discover -s tests -p 'test_historical_universe.py' -v
+          python -m unittest discover -s tests -p 'test_spot_backtest_replay.py' -v
+          python -m unittest discover -s tests -p 'test_spot_event_ledger.py' -v
           python -m py_compile main.py historical_backtest.py historical_universe.py portfolio_ledger.py spot_position_manager.py spot_backtest_replay.py spot_event_ledger.py
           python - <<'PY'
           from pathlib import Path
