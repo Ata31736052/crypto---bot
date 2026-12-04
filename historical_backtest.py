@@ -121,8 +121,14 @@ def replay_signal_indices(frame, start_index, end_time):
     boundary_index = int(frame["open_time"].searchsorted(boundary))
     if boundary_index >= len(frame) or frame.iloc[boundary_index]["open_time"] != boundary:
         raise RuntimeError("Boundary execution candle is missing or misplaced")
-    if boundary_index < 1 or frame.iloc[boundary_index - 1]["close_time"] >= boundary:
+    if boundary_index < 1:
         raise RuntimeError("No valid closed signal candle immediately before execution boundary")
+    previous_close=pd.Timestamp(frame.iloc[boundary_index-1]["close_time"])
+    expected_previous_close=boundary-pd.Timedelta(milliseconds=1)
+    if previous_close!=expected_previous_close:
+        raise RuntimeError(
+            "Signal candle is not contiguous with the execution boundary; refusing a gap-crossing entry"
+        )
     return range(max(0, int(start_index)), boundary_index)
 
 
