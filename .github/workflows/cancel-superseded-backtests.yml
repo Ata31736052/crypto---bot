@@ -1,0 +1,38 @@
+name: Cancel Superseded Historical Backtests
+
+on:
+  push:
+    branches:
+      - fix/spot-long-only-backtest-20261204
+    paths:
+      - ".github/workflows/cancel-superseded-backtests.trigger"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cancel-obsolete:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel superseded runs with incomplete universe or outdated Spot handling
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runIds = [47268317824, 47269178787];
+            for (const run_id of runIds) {
+              try {
+                await github.rest.actions.cancelWorkflowRun({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  run_id
+                });
+                core.info(`Cancellation requested for superseded run ${run_id}`);
+              } catch (error) {
+                if (error.status === 409 || error.status === 404) {
+                  core.info(`Run ${run_id} already completed or unavailable: ${error.message}`);
+                } else {
+                  throw error;
+                }
+              }
+            }
