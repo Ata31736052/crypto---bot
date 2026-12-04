@@ -98,12 +98,28 @@ def resolve_symbol_execution_boundary(frame, global_end):
 
 def symbol_execution_boundary_self_test():
     end=pd.Timestamp("2026-11-14T06:00:00Z")
-    frame=pd.DataFrame({"open_time":pd.to_datetime([
-        "2026-11-14T04:00:00Z","2026-11-14T05:00:00Z"
-    ],utc=True)})
-    assert resolve_symbol_execution_boundary(frame,end)==pd.Timestamp("2026-11-14T05:00:00Z")
-    frame.loc[len(frame)]={"open_time":end}
+    frame=pd.DataFrame({
+        "open_time":pd.to_datetime(["2026-11-14T04:00:00Z","2026-11-14T05:00:00Z"],utc=True),
+        "close_time":pd.to_datetime(["2026-11-14T04:59:59.999Z","2026-11-14T05:59:59.999Z"],utc=True),
+        "open":[100.0,101.0],"high":[102.0,103.0],"low":[99.0,100.0],
+        "close":[101.0,102.0],"volume":[10.0,12.0],
+    })
+    boundary=resolve_symbol_execution_boundary(frame,end)
+    assert boundary==pd.Timestamp("2026-11-14T05:00:00Z")
+    assert list(replay_signal_indices(frame,0,boundary))==[0]
+    frame.loc[len(frame)]={
+        "open_time":end,"close_time":end+pd.Timedelta(hours=1)-pd.Timedelta(milliseconds=1),
+        "open":102.0,"high":104.0,"low":101.0,"close":103.0,"volume":11.0
+    }
     assert resolve_symbol_execution_boundary(frame,end)==end
+    assert list(replay_signal_indices(frame,0,end))==[0,1]
+    gap=frame.iloc[[0,2]].copy().reset_index(drop=True)
+    try:
+        replay_signal_indices(gap,0,end)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("A gap immediately before execution boundary must be rejected")
     try:
         resolve_symbol_execution_boundary(frame.iloc[0:0],end)
     except RuntimeError:
