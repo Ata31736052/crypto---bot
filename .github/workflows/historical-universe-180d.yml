@@ -1,0 +1,83 @@
+name: Historical Spot Universe 180D Reconstruction
+
+on:
+  push:
+    branches:
+      - fix/spot-long-only-backtest-20261204
+    paths:
+      - "historical_universe.py"
+      - "tests/test_historical_universe.py"
+      - ".github/workflows/historical-universe-180d.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: historical-universe-180d-reconstruction
+  cancel-in-progress: false
+
+jobs:
+  reconstruct:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONUNBUFFERED: "1"
+      BACKTEST_START_TIME: "2026-05-18T06:00:00Z"
+      BACKTEST_END_TIME: "2026-11-14T06:00:00Z"
+      BINANCE_VISION_CACHE: ".cache/binance-vision-universe-180d"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pandas requests
+      - name: Test historical universe reconstruction
+        run: python -m unittest tests.test_historical_universe -v
+      - name: Reconstruct hourly point-in-time universe for Run 160 window
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import pandas as pd
+          import main
+          from historical_universe import build_point_in_time_universe
+
+          start = pd.Timestamp(os.environ["BACKTEST_START_TIME"]).tz_convert("UTC")
+          end = pd.Timestamp(os.environ["BACKTEST_END_TIME"]).tz_convert("UTC")
+          result = build_point_in_time_universe(
+              start=start,
+              end=end,
+              min_quote_volume_usdt=float(main.MIN_24H_USDT_VOLUME),
+              max_symbols=min(100, int(getattr(main, "TARGET_MAX_COINS", 100))),
+              cache_dir=os.environ["BINANCE_VISION_CACHE"],
+              is_directional_base=main.is_directional_spot_asset,
+              excluded_base_assets=("BTC",),
+              max_workers=12,
+          )
+          expected = int((end.floor("h") - (start.floor("h") + pd.Timedelta(hours=1))) / pd.Timedelta(hours=1)) + 1
+          if len(result["hourly_snapshots"]) != expected:
+              raise RuntimeError(f"Snapshot coverage mismatch: {len(result['hourly_snapshots'])} != {expected}")
+          if not result["lookahead_free"] or not result["historical_point_in_time"]:
+              raise RuntimeError("Historical universe did not assert point-in-time, lookahead-free construction")
+          out = Path("historical-universe-180d")
+          out.mkdir(parents=True, exist_ok=True)
+          (out / "universe_hourly_snapshots.json").write_text(json.dumps(result["hourly_counts"], indent=2), encoding="utf-8")
+          (out / "universe_hourly_membership.json").write_text(json.dumps(result["hourly_snapshots"], indent=2), encoding="utf-8")
+          summary = {k:v for k,v in result.items() if k not in ("hourly_counts", "hourly_snapshots")}
+          summary.update({"period_start":start.isoformat(),"period_end":end.isoformat(),"days":180,"snapshot_count":len(result["hourly_snapshots"])})
+          (out / "universe_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+          print(json.dumps(summary, indent=2), flush=True)
+          PY
+      - name: Upload historical universe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-spot-universe-180d
+          path: historical-universe-180d/
+          if-no-files-found: warn
+          retention-days: 30
