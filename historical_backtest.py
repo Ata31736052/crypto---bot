@@ -499,6 +499,25 @@ def spot_long_only_self_test():
     return True
 
 
+def has_required_warmup(data, required_bars=WARMUP_BARS):
+    """Check all configured timeframes using only the closed-candle prefix at this decision."""
+    return all(
+        data.get(tf) is not None and len(data[tf]) >= int(required_bars)
+        for tf in TIMEFRAME_LIMITS
+    )
+
+
+def dynamic_warmup_self_test():
+    sample={tf:pd.DataFrame({"close":range(200)}) for tf in TIMEFRAME_LIMITS}
+    assert has_required_warmup(sample) is True
+    sample["1d"]=sample["1d"].iloc[:-1]
+    assert has_required_warmup(sample) is False
+    sample["1d"]=None
+    assert has_required_warmup(sample) is False
+    print("DYNAMIC_POINT_IN_TIME_WARMUP_SELF_TEST: PASS")
+    return True
+
+
 def validate_warmup_self_test():
     """Regression test: adequate warm-up passes; one missing required bar fails closed."""
     start = pd.Timestamp("2026-10-01T00:00:00Z")
@@ -993,7 +1012,7 @@ def run():
     (OUT/"universe_snapshot.json").write_text(
         json.dumps(universe_snapshot,indent=2),encoding="utf-8"
     )
-    trades=[]; engine_candidate_trades={}; errors=[]; warmup_exclusions=[]; tested_symbols=[]; diagnostics={"evaluated":0,"no_signal":0,"signals_before_execution":0,"signals_rejected_anti_chase":0,"sell_close_signals_detected":0,"sell_only_signal_candles":0,"universe_membership_skips":0,"first_no_signal_reasons":[]}
+    trades=[]; engine_candidate_trades={}; errors=[]; warmup_exclusions=[]; warmup_at_start=[]; tested_symbols=[]; diagnostics={"evaluated":0,"no_signal":0,"signals_before_execution":0,"signals_rejected_anti_chase":0,"sell_close_signals_detected":0,"sell_only_signal_candles":0,"universe_membership_skips":0,"dynamic_warmup_skipped_candles":0,"first_no_signal_reasons":[]}
     perf={"stage_seconds":{"historical_universe_reconstruction":round(locals().get("perf_universe_seconds",0.0),4)},"counters":{"candle_steps":0,"timeframe_index_lookups":0,"rows_materialized":0,"btc_regime_lookups":0,"engine_calls":0}}
     # ENGINE_INTERNAL_PROFILE: profile exactly one real production-engine invocation.
     # This is offline-only instrumentation; no signal, score, or trade decision is changed.
@@ -1032,17 +1051,20 @@ def run():
             t_prepare=time.perf_counter()
             frames={tf:prepare(d) for tf,d in raw.items()}
             stage_done("prepare_symbol_history", t_prepare)
+            warmup_issue=None
             try:
                 validate_warmup(frames, start, sym)
             except RuntimeError as exc:
                 if is_warmup_exclusion(exc):
-                    warmup_exclusions.append({"symbol": sym, "reason": str(exc)})
-                    print("EXCLUDED_INSUFFICIENT_WARMUP", sym, str(exc), flush=True)
-                    continue
-                raise
-            tested_symbols.append(sym)
+                    warmup_issue=str(exc)
+                    warmup_at_start.append({"symbol":sym,"reason":warmup_issue})
+                    print("WARMUP_PENDING_UNTIL_HISTORY_MATURES",sym,warmup_issue,flush=True)
+                else:
+                    raise
             h1=frames["1h"]
             validate_boundary_execution_candle(h1, end)
+            symbol_warmup_ready=False
+            symbol_warmup_skipped=0
             idx=max(220,int(h1.open_time.searchsorted(start)))
             baseline_last_exit=idx-1
             engine_last_exit={}
@@ -1067,7 +1089,13 @@ def run():
                     else:
                         data[tf]=None
                 stage_done("closed_candle_selection", t_step)
-                if len(data["1h"])<50 or len(data["30m"])<30: continue
+                if not has_required_warmup(data):
+                    symbol_warmup_skipped += 1
+                    diagnostics["dynamic_warmup_skipped_candles"] += 1
+                    continue
+                if not symbol_warmup_ready:
+                    symbol_warmup_ready=True
+                    tested_symbols.append(sym)
                 t_btc=time.perf_counter()
                 btc_regime=historical_btc_regime(btc_frames,close_time)
                 perf["counters"]["btc_regime_lookups"] += 1
@@ -1178,6 +1206,13 @@ def run():
                     trade["btc_regime"]=btc_regime.get("combined","UNKNOWN")
                     trades.append(trade)
                     print(f"SPOT {sym} {side} {trade['signal_time']} engine={trade['engine']} {trade.get('exit_reason',trade.get('portfolio_instruction',''))}",flush=True)
+            if not symbol_warmup_ready:
+                reason=warmup_issue or f"Never reached {WARMUP_BARS} closed candles on every configured timeframe during the replay window"
+                warmup_exclusions.append({
+                    "symbol":sym,"reason":reason,
+                    "skipped_decision_candles":symbol_warmup_skipped,
+                    "became_ready_during_window":False,
+                })
         except Exception as exc:
             errors.append({"symbol":sym,"error":str(exc)}); print("ERROR",sym,exc,flush=True)
     pd.DataFrame([{k:v for k,v in t.items() if not k.startswith("_")} for t in trades]).to_csv(OUT/"trades.csv",index=False)
@@ -1225,6 +1260,8 @@ def run():
         "period_start":str(start),"period_end":str(end),"days":DAYS,
         "symbols":tested_symbols,"requested_symbols":symbols,
         "tested_symbol_count":len(tested_symbols),
+        "warmup_at_start_warnings":warmup_at_start,
+        "warmup_at_start_warning_count":len(warmup_at_start),
         "warmup_exclusions":warmup_exclusions,"excluded_symbol_count":len(warmup_exclusions),
         "universe_source":universe_source,"universe_snapshot":universe_snapshot,
         "historical_point_in_time":bool(universe_snapshot.get("historical_point_in_time",False)),
