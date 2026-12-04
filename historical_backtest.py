@@ -951,6 +951,11 @@ def run():
                 t_step=time.perf_counter()
                 c=h1.iloc[i]; close_time=c.close_time
                 if close_time<start: continue
+                snapshot_time=(pd.Timestamp(close_time)+pd.Timedelta(milliseconds=1)).floor("h")
+                snapshot_key=snapshot_time.strftime("%Y-%m-%dT%H:%M:%SZ")
+                if sym not in hourly_snapshot_sets.get(snapshot_key,set()):
+                    diagnostics["universe_membership_skips"] += 1
+                    continue
                 perf["counters"]["candle_steps"] += 1
                 data={}
                 for tf,df in frames.items():
