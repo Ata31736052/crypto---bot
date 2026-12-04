@@ -9,7 +9,7 @@ on:
         default: "180"
         type: string
       symbols:
-        description: "Optional override. Leave blank to snapshot the production Binance Spot universe (up to TARGET_MAX_COINS, BTC excluded)."
+        description: "Optional fixed-symbol override. Leave blank to reconstruct the hourly historical Spot universe from Binance Vision archives (BTC excluded)."
         required: false
         default: ""
         type: string
@@ -52,8 +52,15 @@ jobs:
       TELEGRAM_CHAT_ID: ""
       DRY_RUN: "1"
       RUN_ONCE: "0"
+      BINANCE_VISION_CACHE: ".cache/binance-vision-universe-180d"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .cache/binance-vision-universe-180d
+          key: binance-vision-pit-180d-${{ runner.os }}-v1
+          restore-keys: |
+            binance-vision-pit-180d-${{ runner.os }}-v1-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -63,16 +70,19 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Compile and verify offline replay
         run: |
-          python -m py_compile main.py historical_backtest.py portfolio_ledger.py
+          python -m py_compile main.py historical_backtest.py historical_universe.py portfolio_ledger.py spot_position_manager.py spot_backtest_replay.py spot_event_ledger.py
           python - <<'PY'
           from pathlib import Path
           s=Path("historical_backtest.py").read_text()
           assert "main.analyze_one_symbol(" in s
           assert "next 1H candle open" in s
-          assert "portfolio_ledger" in s
+          assert "spot_event_ledger" in s
+          assert "build_point_in_time_universe(" in s
+          assert "hourly_snapshot_sets" in s
+          assert "simulate_spot_buy(" in s
           assert "WARMUP_DAYS = 250" in s and "WARMUP_BARS = 200" in s
           assert "validate_warmup" in s
-          assert "main.get_scan_coins()" in s and "universe_source" in s
+          assert "universe_source" in s and "historical_point_in_time" in s
           assert "BACKTEST_END_TIME" in s
           from historical_backtest import validate_warmup_self_test, warmup_exclusion_self_test, spot_long_only_self_test, simulate_self_test, entry_location_guard_self_test, closed_prefix_self_test, closed_end_cutoff_self_test, boundary_execution_candle_self_test, finite_ohlcv_self_test
           validate_warmup_self_test()
@@ -84,9 +94,13 @@ jobs:
           closed_end_cutoff_self_test()
           boundary_execution_candle_self_test()
           finite_ohlcv_self_test()
+          from spot_position_manager import spot_exit_self_test
+          spot_exit_self_test()
           from portfolio_ledger import portfolio_ledger_self_test
           portfolio_ledger_self_test("backtest-results")
-          print("Backtest source, warm-up, and shared-account verification: PASS")
+          from spot_event_ledger import spot_event_ledger_self_test
+          spot_event_ledger_self_test("backtest-results")
+          print("Backtest source, warm-up, Spot event-ledger, and historical-universe verification: PASS")
           PY
       - name: Run historical replay
         run: python historical_backtest.py
