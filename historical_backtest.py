@@ -873,38 +873,88 @@ def run():
         }
         hourly_counts=[]
     else:
-        t_universe=time.perf_counter()
-        historical=build_point_in_time_universe(
-            start=start,end=end,min_quote_volume_usdt=minimum_quote_volume,
-            max_symbols=target_max,
-            cache_dir=os.getenv("BINANCE_VISION_CACHE",".cache/binance-vision-hourly"),
-            is_directional_base=main.is_directional_spot_asset,
-            excluded_base_assets=("BTC",),max_workers=max(1,int(os.getenv("UNIVERSE_MAX_WORKERS","12")))
-        )
-        perf_universe_seconds=time.perf_counter()-t_universe
-        symbols=historical["symbols"]
-        hourly_snapshots=historical["hourly_snapshots"]
-        hourly_counts=historical["hourly_counts"]
-        universe_source=historical["source"]
-        universe_snapshot={
-            "source":universe_source,
-            "historical_point_in_time":historical["historical_point_in_time"],
-            "lookahead_free":historical["lookahead_free"],
-            "selection_bias":"ARCHIVE_RECONSTRUCTED_POINT_IN_TIME_WITH_COVERAGE_LIMITS",
-            "selection_method":historical["selection_method"],
-            "snapshot_cadence":historical["snapshot_cadence"],
-            "minimum_24h_quote_volume_usdt":historical["min_quote_volume_usdt"],
-            "max_symbols_per_snapshot":historical["max_symbols_per_snapshot"],
-            "candidate_symbol_count":historical["candidate_symbol_count"],
-            "symbols_with_usable_24h_windows":historical["symbols_with_usable_24h_windows"],
-            "selected_union_count":historical["selected_union_count"],
-            "archive_failures":historical["archive_failures"],
-            "snapshot_count":historical["snapshot_count"],
-            "first_snapshot_utc":historical["first_snapshot_utc"],
-            "last_snapshot_utc":historical["last_snapshot_utc"],
-            "coverage_hours":historical["coverage_hours"],
-            "known_limitations":historical["known_limitations"],
-        }
+        prebuilt_dir=Path(os.getenv("BACKTEST_UNIVERSE_DIR","").strip()) if os.getenv("BACKTEST_UNIVERSE_DIR","").strip() else None
+        membership_path=(prebuilt_dir/"universe_hourly_membership.json") if prebuilt_dir else None
+        summary_path=(prebuilt_dir/"universe_summary.json") if prebuilt_dir else None
+        counts_path=(prebuilt_dir/"universe_hourly_snapshots.json") if prebuilt_dir else None
+        prebuilt_loaded=False
+        if membership_path and summary_path and membership_path.is_file() and summary_path.is_file():
+            prebuilt_membership=json.loads(membership_path.read_text(encoding="utf-8"))
+            prebuilt_summary=json.loads(summary_path.read_text(encoding="utf-8"))
+            expected_snapshots=int(
+                (end.floor("h")-(start.floor("h")+pd.Timedelta(hours=1)))
+                /pd.Timedelta(hours=1)
+            )+1
+            prebuilt_start=pd.Timestamp(prebuilt_summary.get("period_start"))
+            prebuilt_end=pd.Timestamp(prebuilt_summary.get("period_end"))
+            if prebuilt_start.tzinfo is None or prebuilt_end.tzinfo is None:
+                raise RuntimeError("Prebuilt historical universe must declare timezone-aware period boundaries")
+            if prebuilt_start.tz_convert("UTC")!=start or prebuilt_end.tz_convert("UTC")!=end:
+                raise RuntimeError("Prebuilt historical universe period does not match this backtest window")
+            if len(prebuilt_membership)!=expected_snapshots:
+                raise RuntimeError(
+                    f"Prebuilt universe snapshot coverage mismatch: {len(prebuilt_membership)} != {expected_snapshots}"
+                )
+            if not prebuilt_summary.get("historical_point_in_time") or not prebuilt_summary.get("lookahead_free"):
+                raise RuntimeError("Prebuilt universe is not certified point-in-time and lookahead-free")
+            if any(len(values)>target_max for values in prebuilt_membership.values()):
+                raise RuntimeError("Prebuilt universe exceeds the configured per-hour symbol cap")
+            symbols=sorted({symbol for values in prebuilt_membership.values() for symbol in values})
+            if "BTCUSDT" in symbols or symbols!=sorted(prebuilt_summary.get("symbols",[])):
+                raise RuntimeError("Prebuilt universe symbol union failed validation or includes BTC directional entries")
+            hourly_snapshots=prebuilt_membership
+            hourly_counts=json.loads(counts_path.read_text(encoding="utf-8")) if counts_path and counts_path.is_file() else []
+            universe_source=prebuilt_summary["source"]
+            universe_snapshot={
+                key:prebuilt_summary.get(key) for key in (
+                    "source","historical_point_in_time","lookahead_free","selection_method",
+                    "snapshot_cadence","min_quote_volume_usdt","max_symbols_per_snapshot",
+                    "candidate_symbol_count","symbols_with_usable_24h_windows","selected_union_count",
+                    "archive_failures","snapshot_count","first_snapshot_utc","last_snapshot_utc",
+                    "coverage_hours","historical_tradability_proxy","known_limitations"
+                )
+            }
+            universe_snapshot["selection_bias"]="ARCHIVE_RECONSTRUCTED_POINT_IN_TIME_WITH_COVERAGE_LIMITS"
+            universe_snapshot["minimum_24h_quote_volume_usdt"]=prebuilt_summary.get("min_quote_volume_usdt")
+            universe_snapshot["max_symbols_per_snapshot"]=prebuilt_summary.get("max_symbols_per_snapshot")
+            universe_snapshot["prebuilt_artifact_used"]=True
+            perf_universe_seconds=0.0
+            prebuilt_loaded=True
+        if not prebuilt_loaded:
+            t_universe=time.perf_counter()
+            historical=build_point_in_time_universe(
+                start=start,end=end,min_quote_volume_usdt=minimum_quote_volume,
+                max_symbols=target_max,
+                cache_dir=os.getenv("BINANCE_VISION_CACHE",".cache/binance-vision-hourly"),
+                is_directional_base=main.is_directional_spot_asset,
+                excluded_base_assets=("BTC",),max_workers=max(1,int(os.getenv("UNIVERSE_MAX_WORKERS","12")))
+            )
+            perf_universe_seconds=time.perf_counter()-t_universe
+            symbols=historical["symbols"]
+            hourly_snapshots=historical["hourly_snapshots"]
+            hourly_counts=historical["hourly_counts"]
+            universe_source=historical["source"]
+            universe_snapshot={
+                "source":universe_source,
+                "historical_point_in_time":historical["historical_point_in_time"],
+                "lookahead_free":historical["lookahead_free"],
+                "selection_bias":"ARCHIVE_RECONSTRUCTED_POINT_IN_TIME_WITH_COVERAGE_LIMITS",
+                "selection_method":historical["selection_method"],
+                "snapshot_cadence":historical["snapshot_cadence"],
+                "minimum_24h_quote_volume_usdt":historical["min_quote_volume_usdt"],
+                "max_symbols_per_snapshot":historical["max_symbols_per_snapshot"],
+                "candidate_symbol_count":historical["candidate_symbol_count"],
+                "symbols_with_usable_24h_windows":historical["symbols_with_usable_24h_windows"],
+                "selected_union_count":historical["selected_union_count"],
+                "archive_failures":historical["archive_failures"],
+                "snapshot_count":historical["snapshot_count"],
+                "first_snapshot_utc":historical["first_snapshot_utc"],
+                "last_snapshot_utc":historical["last_snapshot_utc"],
+                "coverage_hours":historical["coverage_hours"],
+                "historical_tradability_proxy":historical["historical_tradability_proxy"],
+                "known_limitations":historical["known_limitations"],
+                "prebuilt_artifact_used":False,
+            }
         (OUT/"universe_hourly_snapshots.json").write_text(
             json.dumps(hourly_counts,indent=2),encoding="utf-8"
         )
