@@ -1,0 +1,70 @@
+name: Spot Backtest Lightweight Validation
+
+on:
+  push:
+    branches:
+      - fix/spot-long-only-backtest-20261204
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spot-backtest-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+      TELEGRAM_TOKEN: ""
+      TELEGRAM_CHAT_ID: ""
+      DRY_RUN: "1"
+      RUN_ONCE: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile and run offline self-tests only
+        run: |
+          python -m py_compile main.py historical_backtest.py portfolio_ledger.py
+          python - <<'PY'
+          from pathlib import Path
+          s = Path("historical_backtest.py").read_text()
+          assert "main.analyze_one_symbol(" in s
+          assert "next 1H candle open" in s
+          assert "portfolio_ledger" in s
+          assert "WARMUP_DAYS = 250" in s and "WARMUP_BARS = 200" in s
+          assert "validate_warmup" in s
+          assert "main.get_scan_coins()" in s and "universe_source" in s
+          assert "BACKTEST_END_TIME" in s
+          from historical_backtest import (
+              validate_warmup_self_test,
+              warmup_exclusion_self_test,
+              spot_long_only_self_test,
+              simulate_self_test,
+              entry_location_guard_self_test,
+              closed_prefix_self_test,
+              closed_end_cutoff_self_test,
+              boundary_execution_candle_self_test,
+              finite_ohlcv_self_test,
+          )
+          validate_warmup_self_test()
+          warmup_exclusion_self_test()
+          spot_long_only_self_test()
+          simulate_self_test()
+          entry_location_guard_self_test()
+          closed_prefix_self_test()
+          closed_end_cutoff_self_test()
+          boundary_execution_candle_self_test()
+          finite_ohlcv_self_test()
+          from portfolio_ledger import portfolio_ledger_self_test
+          portfolio_ledger_self_test("validation-results")
+          print("Spot long-only and offline backtest self-tests: PASS")
+          PY
