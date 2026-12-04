@@ -960,11 +960,34 @@ def run():
         )
     if not symbols:
         raise RuntimeError("No eligible historical non-BTC Binance Spot USDT symbols.")
+    expected_snapshot_count=int(
+        (end.floor("h")-(start.floor("h")+pd.Timedelta(hours=1)))
+        /pd.Timedelta(hours=1)
+    )+1
+    if len(hourly_snapshots)!=expected_snapshot_count:
+        raise RuntimeError(
+            f"Historical universe snapshot coverage mismatch: {len(hourly_snapshots)} != {expected_snapshot_count}"
+        )
+    empty_snapshot_keys=[key for key,values in hourly_snapshots.items() if not values]
+    if empty_snapshot_keys:
+        raise RuntimeError(
+            f"Historical universe contains {len(empty_snapshot_keys)} empty hourly snapshots; "
+            f"sample={empty_snapshot_keys[:8]}. Refusing an incomplete replay."
+        )
+    if any(len(values)>target_max for values in hourly_snapshots.values()):
+        raise RuntimeError("Historical universe exceeds the configured per-hour symbol cap")
+    if any("BTCUSDT" in values for values in hourly_snapshots.values()):
+        raise RuntimeError("BTCUSDT must remain context-only and cannot enter the directional Spot universe")
     hourly_snapshot_sets={key:set(value) for key,value in hourly_snapshots.items()}
+    selected_counts=[len(value) for value in hourly_snapshots.values()]
     universe_snapshot.update({
         "start_utc":start.isoformat(),"end_utc":end.isoformat(),
         "symbol_union_count":len(symbols),
         "hourly_snapshot_count":len(hourly_snapshots),
+        "empty_snapshot_count":len(empty_snapshot_keys),
+        "selected_symbols_per_hour_min":min(selected_counts) if selected_counts else 0,
+        "selected_symbols_per_hour_median":float(pd.Series(selected_counts).median()) if selected_counts else 0,
+        "selected_symbols_per_hour_max":max(selected_counts) if selected_counts else 0,
         "resolved_at_utc":pd.Timestamp.now(tz="UTC").isoformat(),
     })
     (OUT/"universe_snapshot.json").write_text(
