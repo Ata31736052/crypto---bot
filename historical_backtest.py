@@ -398,16 +398,54 @@ def spot_entry_candidates(candidates):
     return buys, ignored_sells
 
 
-def spot_long_only_self_test():
-    sample = [
-        {"symbol": "ETHUSDT", "signal": "BUY"},
-        {"symbol": "SOLUSDT", "signal": "SELL"},
-        {"symbol": "BNBUSDT", "signal": "buy"},
+def spot_candidates_from_scan(scan):
+    """Normalize production-engine output, then enforce the Spot entry direction."""
+    selected = scan.get("signal") if isinstance(scan, dict) else None
+    higher = scan.get("higher_signals", []) if isinstance(scan, dict) else []
+    raw = [
+        item for item in [selected] + (higher if isinstance(higher, list) else [])
+        if isinstance(item, dict)
+        and str(item.get("signal", "")).upper() in ("BUY", "SELL")
     ]
-    entries, ignored_sells = spot_entry_candidates(sample)
+    return spot_entry_candidates(raw)
+
+
+def assert_spot_long_only_trades(trades, context="portfolio"):
+    """Fail closed if any short-side candidate reaches a cash Spot ledger."""
+    invalid = [
+        trade for trade in trades
+        if str(trade.get("side", "")).upper() != "BUY"
+    ]
+    if invalid:
+        sides = sorted({str(trade.get("side", "MISSING")) for trade in invalid})
+        raise AssertionError(
+            f"{context} received non-BUY trades in Spot mode: {sides}"
+        )
+    return True
+
+
+def spot_long_only_self_test():
+    sample = {
+        "signal": {"symbol": "ETHUSDT", "signal": "BUY"},
+        "higher_signals": [
+            {"symbol": "SOLUSDT", "signal": "SELL"},
+            {"symbol": "BNBUSDT", "signal": "buy"},
+            {"symbol": "XRPUSDT", "signal": "HOLD"},
+            None,
+        ],
+    }
+    entries, ignored_sells = spot_candidates_from_scan(sample)
     assert [item["symbol"] for item in entries] == ["ETHUSDT", "BNBUSDT"]
     assert ignored_sells == 1
-    assert all(str(item["signal"]).upper() == "BUY" for item in entries)
+    assert assert_spot_long_only_trades(
+        [{"side": item["signal"]} for item in entries], "self-test"
+    ) is True
+    try:
+        assert_spot_long_only_trades([{"side": "SELL"}], "self-test")
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("Spot guard must reject a SELL trade before portfolio accounting")
     print("SPOT_LONG_ONLY_ENTRY_SELF_TEST: PASS")
     return True
 
@@ -907,11 +945,8 @@ def run():
                 finally:
                     main.prepare_symbol_data=original_prepare
                     main.get_live_price=original_live_price
-                selected=scan.get("signal") if isinstance(scan,dict) else None
-                higher=scan.get("higher_signals",[]) if isinstance(scan,dict) else []
-                candidates=[x for x in [selected]+(higher if isinstance(higher,list) else []) if isinstance(x,dict) and str(x.get("signal","")).upper() in ("BUY","SELL")]
+                candidates, ignored_sells = spot_candidates_from_scan(scan)
                 if SPOT_LONG_ONLY:
-                    candidates, ignored_sells = spot_entry_candidates(candidates)
                     diagnostics["sell_signals_ignored_spot"] += ignored_sells
                     if ignored_sells and not candidates:
                         diagnostics["sell_only_signal_candles"] += 1
@@ -970,6 +1005,10 @@ def run():
             errors.append({"symbol":sym,"error":str(exc)}); print("ERROR",sym,exc,flush=True)
     columns=["symbol","side","signal_time","entry_time","entry","stop_loss","tp1","tp2","exit_time","exit","exit_reason","gross_pct","cost_pct","net_pct","bars_held","score","strength","btc_regime","engine","signal_mode","signal_close","signal_atr","atr_pct","rsi","adx","volume_ratio","ema21_extension_atr","room_to_obstacle_atr","directional_move_6h_pct","directional_move_12h_pct","directional_move_24h_pct","range_position_20","entry_guard_allowed","entry_guard_reason"]
     pd.DataFrame(trades,columns=columns).to_csv(OUT/"trades.csv",index=False)
+    if SPOT_LONG_ONLY:
+        assert_spot_long_only_trades(trades, "primary portfolio")
+        for engine_name, engine_trades in engine_candidate_trades.items():
+            assert_spot_long_only_trades(engine_trades, f"{engine_name} engine portfolio")
     vals=[float(t["net_pct"]) for t in trades]
     portfolio_ledger_self_test(OUT)
     initial_capital=float(os.getenv("BACKTEST_INITIAL_CAPITAL_USDT","1000"))
