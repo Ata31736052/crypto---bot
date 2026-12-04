@@ -816,31 +816,86 @@ def run():
             raise ValueError("BACKTEST_END_TIME cannot be in the future")
     else:
         end = pd.Timestamp.now(tz="UTC").floor("h")
-    # Match the production scanner's current Binance Spot universe unless an explicit
-    # deterministic override is supplied. The selected snapshot is held constant for
-    # the full replay and is recorded in the report (current-universe survivorship caveat).
+    start=end-pd.Timedelta(days=DAYS)
+    fetch_start=start-pd.Timedelta(days=WARMUP_DAYS)
+    target_max=min(100, max(1, int(getattr(main, "TARGET_MAX_COINS", 100))))
+    minimum_quote_volume=float(getattr(main, "MIN_24H_USDT_VOLUME", 5_000_000))
     if SYMBOL_OVERRIDE:
-        symbols = list(dict.fromkeys(SYMBOL_OVERRIDE))
-        universe_source = "explicit BACKTEST_SYMBOLS override"
-    else:
-        live_base_symbols = main.get_scan_coins()
-        if not live_base_symbols:
-            raise RuntimeError("Production Binance Spot universe is empty; refusing a partial backtest.")
-        symbols = list(dict.fromkeys(
-            main.to_binance_usdt_symbol(value)
-            for value in live_base_symbols
+        symbols=list(dict.fromkeys(
+            main.to_binance_usdt_symbol(value) for value in SYMBOL_OVERRIDE
             if value and main.to_binance_usdt_symbol(value)
         ))
-        universe_source = "main.get_scan_coins() current Binance Spot snapshot; fixed for entire 180-day replay"
-    symbols = [value for value in symbols if value != "BTCUSDT"]
-    target_max = int(getattr(main, "TARGET_MAX_COINS", 100))
-    if len(symbols) > target_max:
-        symbols = symbols[:target_max]
+        symbols=[value for value in symbols if value != "BTCUSDT"]
+        symbols=symbols[:target_max]
+        snapshot_times=pd.date_range(
+            start=start.floor("h")+pd.Timedelta(hours=1),
+            end=end.floor("h"),freq="h",tz="UTC"
+        )
+        hourly_snapshots={
+            stamp.strftime("%Y-%m-%dT%H:%M:%SZ"):list(symbols)
+            for stamp in snapshot_times
+        }
+        universe_source="explicit fixed BACKTEST_SYMBOLS override"
+        universe_snapshot={
+            "source":universe_source,"historical_point_in_time":False,
+            "selection_bias":"EXPLICIT_FIXED_SYMBOL_OVERRIDE",
+            "symbols":symbols,"symbol_count":len(symbols),
+            "max_symbols_per_snapshot":target_max,
+            "minimum_24h_quote_volume_usdt":minimum_quote_volume,
+            "hourly_snapshot_count":len(hourly_snapshots),
+            "known_limitations":["Explicit fixed symbol list is not a historical listing or liquidity reconstruction."]
+        }
+        hourly_counts=[]
+    else:
+        t_universe=time.perf_counter()
+        historical=build_point_in_time_universe(
+            start=start,end=end,min_quote_volume_usdt=minimum_quote_volume,
+            max_symbols=target_max,
+            cache_dir=os.getenv("BINANCE_VISION_CACHE",".cache/binance-vision-hourly"),
+            is_directional_base=main.is_directional_spot_asset,
+            excluded_base_assets=("BTC",),max_workers=max(1,int(os.getenv("UNIVERSE_MAX_WORKERS","12")))
+        )
+        perf_universe_seconds=time.perf_counter()-t_universe
+        symbols=historical["symbols"]
+        hourly_snapshots=historical["hourly_snapshots"]
+        hourly_counts=historical["hourly_counts"]
+        universe_source=historical["source"]
+        universe_snapshot={
+            "source":universe_source,
+            "historical_point_in_time":historical["historical_point_in_time"],
+            "lookahead_free":historical["lookahead_free"],
+            "selection_bias":"ARCHIVE_RECONSTRUCTED_POINT_IN_TIME_WITH_COVERAGE_LIMITS",
+            "selection_method":historical["selection_method"],
+            "snapshot_cadence":historical["snapshot_cadence"],
+            "minimum_24h_quote_volume_usdt":historical["min_quote_volume_usdt"],
+            "max_symbols_per_snapshot":historical["max_symbols_per_snapshot"],
+            "candidate_symbol_count":historical["candidate_symbol_count"],
+            "symbols_with_usable_24h_windows":historical["symbols_with_usable_24h_windows"],
+            "selected_union_count":historical["selected_union_count"],
+            "archive_failures":historical["archive_failures"],
+            "snapshot_count":historical["snapshot_count"],
+            "first_snapshot_utc":historical["first_snapshot_utc"],
+            "last_snapshot_utc":historical["last_snapshot_utc"],
+            "coverage_hours":historical["coverage_hours"],
+            "known_limitations":historical["known_limitations"],
+        }
+        (OUT/"universe_hourly_snapshots.json").write_text(
+            json.dumps(hourly_counts,indent=2),encoding="utf-8"
+        )
     if not symbols:
-        raise RuntimeError("No eligible non-BTC Binance Spot USDT symbols for historical replay.")
-    start=end-pd.Timedelta(days=DAYS); fetch_start=start-pd.Timedelta(days=WARMUP_DAYS)
-    trades=[]; engine_candidate_trades={}; errors=[]; warmup_exclusions=[]; tested_symbols=[]; diagnostics={"evaluated":0,"no_signal":0,"signals_before_execution":0,"signals_rejected_anti_chase":0,"sell_signals_ignored_spot":0,"sell_only_signal_candles":0,"first_no_signal_reasons":[]}
-    perf={"stage_seconds":{},"counters":{"candle_steps":0,"timeframe_index_lookups":0,"rows_materialized":0,"btc_regime_lookups":0,"engine_calls":0}}
+        raise RuntimeError("No eligible historical non-BTC Binance Spot USDT symbols.")
+    hourly_snapshot_sets={key:set(value) for key,value in hourly_snapshots.items()}
+    universe_snapshot.update({
+        "start_utc":start.isoformat(),"end_utc":end.isoformat(),
+        "symbol_union_count":len(symbols),
+        "hourly_snapshot_count":len(hourly_snapshots),
+        "resolved_at_utc":pd.Timestamp.now(tz="UTC").isoformat(),
+    })
+    (OUT/"universe_snapshot.json").write_text(
+        json.dumps(universe_snapshot,indent=2),encoding="utf-8"
+    )
+    trades=[]; engine_candidate_trades={}; errors=[]; warmup_exclusions=[]; tested_symbols=[]; diagnostics={"evaluated":0,"no_signal":0,"signals_before_execution":0,"signals_rejected_anti_chase":0,"sell_close_signals_detected":0,"sell_only_signal_candles":0,"universe_membership_skips":0,"first_no_signal_reasons":[]}
+    perf={"stage_seconds":{"historical_universe_reconstruction":round(locals().get("perf_universe_seconds",0.0),4)},"counters":{"candle_steps":0,"timeframe_index_lookups":0,"rows_materialized":0,"btc_regime_lookups":0,"engine_calls":0}}
     # ENGINE_INTERNAL_PROFILE: profile exactly one real production-engine invocation.
     # This is offline-only instrumentation; no signal, score, or trade decision is changed.
     profile_enabled=os.getenv("BACKTEST_PROFILE_ENGINE","1").strip().lower() not in ("0","false","no","off")
