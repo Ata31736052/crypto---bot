@@ -82,6 +82,38 @@ def validate_boundary_execution_candle(frame, end_time):
     return True
 
 
+def resolve_symbol_execution_boundary(frame, global_end):
+    """Use the global cutoff when available; otherwise the last available open candle for this symbol."""
+    boundary=pd.Timestamp(global_end)
+    if boundary.tzinfo is None:
+        raise ValueError("global_end must be timezone-aware")
+    boundary=boundary.tz_convert("UTC")
+    if frame is None or frame.empty or "open_time" not in frame:
+        raise RuntimeError("No 1H candle is available to establish this symbol's execution boundary")
+    eligible=frame.loc[frame["open_time"]<=boundary,"open_time"]
+    if eligible.empty:
+        raise RuntimeError("No 1H execution candle exists on or before the global backtest end")
+    return pd.Timestamp(eligible.max()).tz_convert("UTC")
+
+
+def symbol_execution_boundary_self_test():
+    end=pd.Timestamp("2026-11-14T06:00:00Z")
+    frame=pd.DataFrame({"open_time":pd.to_datetime([
+        "2026-11-14T04:00:00Z","2026-11-14T05:00:00Z"
+    ],utc=True)})
+    assert resolve_symbol_execution_boundary(frame,end)==pd.Timestamp("2026-11-14T05:00:00Z")
+    frame.loc[len(frame)]={"open_time":end}
+    assert resolve_symbol_execution_boundary(frame,end)==end
+    try:
+        resolve_symbol_execution_boundary(frame.iloc[0:0],end)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Missing symbol history must fail closed")
+    print("SYMBOL_SPECIFIC_EXECUTION_BOUNDARY_SELF_TEST: PASS")
+    return True
+
+
 def replay_signal_indices(frame, start_index, end_time):
     """Validate replay boundary and return signal indices; boundary row is execution-only."""
     validate_boundary_execution_candle(frame, end_time)
@@ -1062,13 +1094,21 @@ def run():
                 else:
                     raise
             h1=frames["1h"]
-            validate_boundary_execution_candle(h1, end)
+            symbol_boundary=resolve_symbol_execution_boundary(h1,end)
+            validate_boundary_execution_candle(h1, symbol_boundary)
+            if symbol_boundary<end:
+                diagnostics.setdefault("symbols_with_truncated_history",0)
+                diagnostics["symbols_with_truncated_history"]+=1
+                diagnostics.setdefault("truncated_symbol_boundaries",[]).append({
+                    "symbol":sym,"last_execution_boundary_utc":symbol_boundary.isoformat()
+                })
+            else:
+                diagnostics.setdefault("symbols_with_global_boundary",0)
+                diagnostics["symbols_with_global_boundary"]+=1
             symbol_warmup_ready=False
             symbol_warmup_skipped=0
             idx=max(220,int(h1.open_time.searchsorted(start)))
-            baseline_last_exit=idx-1
-            engine_last_exit={}
-            for i in replay_signal_indices(h1, idx, end):
+            for i in replay_signal_indices(h1, idx, symbol_boundary):
                 t_step=time.perf_counter()
                 c=h1.iloc[i]; close_time=c.close_time
                 if close_time<start: continue
