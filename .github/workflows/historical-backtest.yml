@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/spot-long-only-backtest-20261204
+      - experiment/spot-exit-sensitivity-20261205
     paths:
       - ".github/workflows/run160-spot-replay.trigger"
   workflow_dispatch:
@@ -37,7 +38,6 @@ permissions:
   actions: read
   contents: read
 concurrency:
-  # Keep repeated fixed-window benchmark runs independent; never cancel a prior sample.
   group: historical-backtest-${{ github.run_id }}
   cancel-in-progress: false
 jobs:
