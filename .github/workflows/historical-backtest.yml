@@ -42,6 +42,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backtest:
+    name: HTF variant ${{ matrix.htf_mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        htf_mode: [B, C]
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -53,6 +58,7 @@ jobs:
       BACKTEST_RISK_PCT: "1.0"
       BACKTEST_MAX_POSITION_PCT: "100"
       BACKTEST_END_TIME: ${{ github.event.inputs.end_time || '2026-11-14T06:00:00Z' }}
+      HTF_EXPERIMENT_MODE: ${{ matrix.htf_mode }}
       PYTHONUNBUFFERED: "1"
       TELEGRAM_TOKEN: ""
       TELEGRAM_CHAT_ID: ""
@@ -121,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: apexsignal-historical-backtest
+          name: htf-${{ matrix.htf_mode }}-historical-backtest
           path: backtest-results/
           if-no-files-found: warn
           retention-days: 30
