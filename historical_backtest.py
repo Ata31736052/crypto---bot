@@ -21,6 +21,19 @@ MS = {"1h":3600000,"30m":1800000,"4h":14400000,"1d":86400000}
 WARMUP_DAYS = 250
 WARMUP_BARS = 200
 SPOT_LONG_ONLY = True
+EXIT_EXPERIMENT_MODE = os.getenv("EXIT_EXPERIMENT_MODE", "BASELINE").strip().upper()
+EXIT_EXPERIMENTS = {
+    "BASELINE": {"trend_invalidation_delay_bars": 0, "min_hold_hours_for_invalidation": 0.0, "tp1_fraction": 0.5},
+    "INV_DELAY_1": {"trend_invalidation_delay_bars": 1, "min_hold_hours_for_invalidation": 0.0, "tp1_fraction": 0.5},
+    "INV_DELAY_2": {"trend_invalidation_delay_bars": 2, "min_hold_hours_for_invalidation": 0.0, "tp1_fraction": 0.5},
+    "INV_MIN_HOLD_2H": {"trend_invalidation_delay_bars": 0, "min_hold_hours_for_invalidation": 2.0, "tp1_fraction": 0.5},
+    "INV_MIN_HOLD_4H": {"trend_invalidation_delay_bars": 0, "min_hold_hours_for_invalidation": 4.0, "tp1_fraction": 0.5},
+    "TP1_30": {"trend_invalidation_delay_bars": 0, "min_hold_hours_for_invalidation": 0.0, "tp1_fraction": 0.3},
+    "TP1_70": {"trend_invalidation_delay_bars": 0, "min_hold_hours_for_invalidation": 0.0, "tp1_fraction": 0.7},
+}
+if EXIT_EXPERIMENT_MODE not in EXIT_EXPERIMENTS:
+    raise ValueError(f"Unknown EXIT_EXPERIMENT_MODE: {EXIT_EXPERIMENT_MODE}")
+EXIT_EXPERIMENT_CONFIG = EXIT_EXPERIMENTS[EXIT_EXPERIMENT_MODE]
 TIMEFRAME_LIMITS = {"1h": main.KLINE_LIMIT_MAIN, "30m": main.KLINE_LIMIT_CONFIRM,
                     "4h": main.KLINE_LIMIT_4H, "1d": main.KLINE_LIMIT_DAILY}
 SESSION = requests.Session()
@@ -513,7 +526,8 @@ def simulate_spot_signal(symbol, signal_time, entry_index, candles, signal,
                 and float(candle.get("ema21",0) or 0)>0
                 and float(candle.get("close",0))<float(candle.get("ema21",0))
                 and float(candle.get("macd_hist",0) or 0)<0
-            )
+            ),
+            **EXIT_EXPERIMENT_CONFIG
         )[0]
     if side=="SELL":
         if entry_index<0 or entry_index>=len(candles):
@@ -1330,6 +1344,8 @@ def run():
         "universe_bias_warning":universe_bias_warning,
         "universe_membership_skips":diagnostics["universe_membership_skips"],
         "spot_long_only":SPOT_LONG_ONLY,
+        "exit_experiment_mode":EXIT_EXPERIMENT_MODE,
+        "exit_experiment_config":EXIT_EXPERIMENT_CONFIG,
         "candidate_trade_count":len(trades),
         "buy_candidate_count":len(buy_trades),
         "sell_close_signal_count":len(sell_close_trades),
