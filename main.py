@@ -8952,7 +8952,12 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
     else:
         confirmation_ledger_key = f"{confirmation_tf_label}_confirmation"
         ledger[confirmation_ledger_key] = _diag_item(3 if conf_ok else 0, 3, "PASS" if conf_ok else "FAIL", confirmations, f">={conf_required}")
-    ledger["HTF_alignment"] = _diag_item(3 if htf_align >= 2 else (2 if htf_align == 1 else 0), 3, "PASS" if htf_align >= required_htf else "FAIL", htf_align, f">={required_htf}")
+    if not htf_score_enabled:
+        ledger["HTF_alignment"] = _diag_item(0, 0, "DISABLED_SCORE", htf_align, "HTF score ablation")
+    elif not htf_gate_enabled:
+        ledger["HTF_alignment"] = _diag_item(3 if htf_align >= 2 else (2 if htf_align == 1 else 0), 3, "SCORE_ONLY", htf_align, "hard gate disabled")
+    else:
+        ledger["HTF_alignment"] = _diag_item(3 if htf_align >= 2 else (2 if htf_align == 1 else 0), 3, "PASS" if htf_align >= configured_required_htf else "FAIL", htf_align, f">={configured_required_htf}")
     btc_ok = not ((side == "BUY" and combined == "BEARISH") or (side == "SELL" and combined == "BULLISH"))
     ledger["BTC_context"] = _diag_item(1 if btc_ok and combined not in ("UNKNOWN", "") else 0, 1, "PASS" if btc_ok else "FAIL", combined)
     ledger["RR_TP1"] = _diag_item(1 if rr1 + RR_EPSILON >= TP1_RR else 0, 1, "PASS" if rr1 + RR_EPSILON >= TP1_RR else "FAIL", round(rr1,2), f">={TP1_RR:.2f}")
@@ -8987,7 +8992,7 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         # Legacy aliases retained for compatibility; new logs use the fields above.
         "confirmations_30m": int(confirmations),
         "required_30m": int(required_confirmations), "htf_alignment": int(htf_align),
-        "required_htf_alignment": int(required_htf), "valid_htf_alignment": int(valid_htf_align), "legacy_htf_alignment": int(legacy_htf_align), "htf_statuses": list(htf_diagnostics), "htf_status_counts": dict(htf_status_counts), "ema21_distance": round(dist21, 2),
+        "required_htf_alignment": int(required_htf), "configured_required_htf_alignment": int(configured_required_htf), "valid_htf_alignment": int(valid_htf_align), "legacy_htf_alignment": int(legacy_htf_align), "htf_statuses": list(htf_diagnostics), "htf_status_counts": dict(htf_status_counts), "ema21_distance": round(dist21, 2),
         "ema200_distance": round(abs(close / ema200 - 1) * 100 if ema200 > 0 else 999, 2),
         "atr_percent": round(atrp, 2), "rr_tp1": round(rr1, 2), "rr_tp2": round(rr2, 2),
         "reject_count": len(reject), "reject_reasons": list(reject[:12]),
