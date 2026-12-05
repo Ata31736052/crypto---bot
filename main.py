@@ -16,6 +16,11 @@ import requests
 import pandas as pd
 import numpy as np
 
+# Backtest-only HTF experiment: A=current, B=no hard HTF gate, C=no HTF quality bonus.
+HTF_EXPERIMENT_MODE = os.getenv("HTF_EXPERIMENT_MODE", "A").strip().upper()
+if HTF_EXPERIMENT_MODE not in ("A", "B", "C"):
+    raise ValueError(f"Invalid HTF_EXPERIMENT_MODE: {HTF_EXPERIMENT_MODE}")
+
 from spot_position_manager import (
     apply_exit_transition,
     build_open_spot_position,
@@ -8829,21 +8834,24 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
     legacy_htf_align = htf_summary["legacy_alignment"]
     htf_diagnostics = htf_summary["statuses"]
     htf_status_counts = htf_summary["status_counts"]
-    required_htf = PRO_BOTTOM_REQUIRE_HTF_ALIGNMENT if mode == "BOTTOM_HUNTER" else (PRO_SELL_MIN_HTF_ALIGNMENT if side == "SELL" else PRO_MIN_HTF_ALIGNMENT)
+    configured_required_htf = PRO_BOTTOM_REQUIRE_HTF_ALIGNMENT if mode == "BOTTOM_HUNTER" else (PRO_SELL_MIN_HTF_ALIGNMENT if side == "SELL" else PRO_MIN_HTF_ALIGNMENT)
+    htf_gate_enabled = HTF_EXPERIMENT_MODE != "B"
+    htf_score_enabled = HTF_EXPERIMENT_MODE != "C"
+    required_htf = configured_required_htf if htf_gate_enabled else 0
     if mode == "BOTTOM_HUNTER":
-        # Early reversals may begin before HTF alignment. Keep a hard stop only
-        # when both 4H and Daily explicitly oppose the trade direction.
-        if _bottom_hunter_htf_hard_conflict(htf_diagnostics):
+        # B isolates the effect of removing all hard HTF vetoes, including the
+        # special both-timeframes-opposed reversal veto. C keeps the veto.
+        if htf_gate_enabled and _bottom_hunter_htf_hard_conflict(htf_diagnostics):
             reject.append("both higher timeframes explicitly oppose reversal; " + ", ".join(htf_diagnostics))
-        elif htf_align >= 2:
+        elif htf_score_enabled and htf_align >= 2:
             quality += 3
-        elif htf_align == 1:
+        elif htf_score_enabled and htf_align == 1:
             quality += 2
-    elif htf_align < required_htf:
-        reject.append(f"higher-timeframe alignment insufficient ({htf_align}/{required_htf}); " + ", ".join(htf_diagnostics))
-    elif htf_align >= 2:
+    elif htf_gate_enabled and htf_align < configured_required_htf:
+        reject.append(f"higher-timeframe alignment insufficient ({htf_align}/{configured_required_htf}); " + ", ".join(htf_diagnostics))
+    elif htf_score_enabled and htf_align >= 2:
         quality += 3
-    elif htf_align == 1:
+    elif htf_score_enabled and htf_align == 1:
         quality += 2
 
     combined = str((btc_regime or {}).get("combined", "UNKNOWN")).upper()
@@ -8965,7 +8973,7 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
 
     # v63.5 diagnostic breakdown: evidence only; does NOT weaken the gate.
     signal["professional_quality_breakdown"] = {
-        "mode": mode, "side": side, "raw_score": round(raw_score, 1),
+        "mode": mode, "side": side, "htf_experiment_mode": HTF_EXPERIMENT_MODE, "raw_score": round(raw_score, 1),
         "quality_points": int(quality), "quality_score": int(quality_score),
         "grade": quality_grade, "grade_basis": "raw_score_and_quality_points",
         "quality_score_basis": "capped_index_55_plus_3x_quality_points",
