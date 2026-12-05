@@ -15,3 +15,5 @@ risk_pct=1.0
 max_position_pct=100
 fee_bps_per_side=10
 slippage_bps_per_side=5
+
+HTF ablation matrix B=disable all HTF hard vetoes; C=keep hard vetoes but remove HTF quality bonus. A baseline is Run 171.
