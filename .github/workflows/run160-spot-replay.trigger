@@ -17,3 +17,11 @@ fee_bps_per_side=10
 slippage_bps_per_side=5
 
 HTF ablation matrix B=disable all HTF hard vetoes; C=keep hard vetoes but remove HTF quality bonus. A baseline is Run 171.
+
+
+EXIT SENSITIVITY SCREEN (isolated branch only)
+period=30d screening ending 2026-11-14T06:00:00Z
+HTF_MODE=A
+variants=BASELINE,INV_DELAY_1,INV_DELAY_2,INV_MIN_HOLD_2H,INV_MIN_HOLD_4H,TP1_30,TP1_70
+production_code_changed=false
+telegram_changed=false
