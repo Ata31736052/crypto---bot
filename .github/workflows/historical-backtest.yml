@@ -42,15 +42,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backtest:
-    name: HTF variant ${{ matrix.htf_mode }}
+    name: Exit variant ${{ matrix.exit_mode }}
     strategy:
       fail-fast: false
       matrix:
-        htf_mode: [B, C]
+        exit_mode: [BASELINE, INV_DELAY_1, INV_DELAY_2, INV_MIN_HOLD_2H, INV_MIN_HOLD_4H, TP1_30, TP1_70]
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
-      BACKTEST_DAYS: ${{ github.event.inputs.days || '180' }}
+      BACKTEST_DAYS: ${{ github.event.inputs.days || '30' }}
       BACKTEST_SYMBOLS: ${{ github.event.inputs.symbols || '' }}
       BACKTEST_FEE_BPS: ${{ github.event.inputs.fee_bps || '10' }}
       BACKTEST_SLIPPAGE_BPS: ${{ github.event.inputs.slippage_bps || '5' }}
@@ -58,7 +58,8 @@ jobs:
       BACKTEST_RISK_PCT: "1.0"
       BACKTEST_MAX_POSITION_PCT: "100"
       BACKTEST_END_TIME: ${{ github.event.inputs.end_time || '2026-11-14T06:00:00Z' }}
-      HTF_EXPERIMENT_MODE: ${{ matrix.htf_mode }}
+      HTF_EXPERIMENT_MODE: "A"
+      EXIT_EXPERIMENT_MODE: ${{ matrix.exit_mode }}
       PYTHONUNBUFFERED: "1"
       TELEGRAM_TOKEN: ""
       TELEGRAM_CHAT_ID: ""
@@ -127,7 +128,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: htf-${{ matrix.htf_mode }}-historical-backtest
+          name: exit-${{ matrix.exit_mode }}-historical-backtest
           path: backtest-results/
           if-no-files-found: warn
           retention-days: 30
