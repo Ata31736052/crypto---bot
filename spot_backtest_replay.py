@@ -23,6 +23,9 @@ def simulate_spot_buy(
     max_hold_hours: float = 72.0,
     evaluation_time: Optional[Any] = None,
     trend_invalidated_fn=None,
+    trend_invalidation_delay_bars: int = 0,
+    min_hold_hours_for_invalidation: float = 0.0,
+    tp1_fraction: float = 0.5,
 ) -> Tuple[Optional[Dict[str, Any]], int]:
     """Replay one BUY using the live Spot lifecycle; SELL can never open a short.
 
@@ -93,6 +96,9 @@ def simulate_spot_buy(
     total_gross_pct = 0.0
     total_raw_gross_pct = 0.0
     total_exit_fee_pct = 0.0
+    invalidation_streak = 0
+    delay_bars = max(0, int(trend_invalidation_delay_bars))
+    min_hold_hours = max(0.0, float(min_hold_hours_for_invalidation))
 
     for idx in range(int(entry_index), len(candles)):
         candle = candles.iloc[idx]
@@ -111,10 +117,17 @@ def simulate_spot_buy(
             "low": float(candle["low"]),
             "close": float(candle["close"]),
         }
-        trend_invalidated = bool(trend_invalidated_fn(candle, idx)) if trend_invalidated_fn else False
+        raw_invalidation = bool(trend_invalidated_fn(candle, idx)) if trend_invalidated_fn else False
+        invalidation_streak = invalidation_streak + 1 if raw_invalidation else 0
+        held_hours = max(0.0, (close_time - entry_stamp).total_seconds() / 3600.0)
+        trend_invalidated = bool(
+            raw_invalidation
+            and invalidation_streak > delay_bars
+            and held_hours >= min_hold_hours
+        )
         transition = evaluate_closed_candle(
             position, candle_payload, trend_invalidated=trend_invalidated,
-            max_hold_hours=max_hold_hours
+            max_hold_hours=max_hold_hours, tp1_fraction=tp1_fraction
         )
         path.append({"time": close_time.isoformat(), "price": float(candle["close"])})
         last_index = idx
