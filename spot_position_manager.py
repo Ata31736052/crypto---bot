@@ -79,6 +79,7 @@ def evaluate_closed_candle(
     *,
     trend_invalidated: bool = False,
     max_hold_hours: float = 72.0,
+    tp1_fraction: float = 0.5,
 ) -> Dict[str, Any]:
     """Return one conservative exit transition for a fully closed 1H candle.
 
@@ -141,7 +142,10 @@ def evaluate_closed_candle(
                       remaining_after=0.0, stop_after=stop, closed=True)
 
     if not tp1_done and high >= tp1:
-        partial = min(remaining, _number(position.get("initial_quantity")) * 0.5)
+        fraction = min(1.0, max(0.0, float(tp1_fraction)))
+        if fraction <= 0.0:
+            raise ValueError("tp1_fraction must be greater than zero")
+        partial = min(remaining, _number(position.get("initial_quantity")) * fraction)
         rest = max(0.0, remaining - partial)
         return result("TP1_PARTIAL", "FIRST_TARGET_TOUCHED", tp1, partial,
                       remaining_after=rest, stop_after=entry, closed=(rest <= 1e-12))
