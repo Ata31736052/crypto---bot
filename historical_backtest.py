@@ -976,21 +976,55 @@ def run():
             prebuilt_end=pd.Timestamp(prebuilt_summary.get("period_end"))
             if prebuilt_start.tzinfo is None or prebuilt_end.tzinfo is None:
                 raise RuntimeError("Prebuilt historical universe must declare timezone-aware period boundaries")
-            if prebuilt_start.tz_convert("UTC")!=start or prebuilt_end.tz_convert("UTC")!=end:
-                raise RuntimeError("Prebuilt historical universe period does not match this backtest window")
-            if len(prebuilt_membership)!=expected_snapshots:
+            prebuilt_start=prebuilt_start.tz_convert("UTC")
+            prebuilt_end=prebuilt_end.tz_convert("UTC")
+            if prebuilt_start>start or prebuilt_end<end:
                 raise RuntimeError(
-                    f"Prebuilt universe snapshot coverage mismatch: {len(prebuilt_membership)} != {expected_snapshots}"
+                    "Prebuilt historical universe does not fully cover this backtest window: "
+                    f"artifact={prebuilt_start.isoformat()}..{prebuilt_end.isoformat()}, "
+                    f"requested={start.isoformat()}..{end.isoformat()}"
                 )
             if not prebuilt_summary.get("historical_point_in_time") or not prebuilt_summary.get("lookahead_free"):
-                raise RuntimeError("Prebuilt universe is not certified point-in-time and lookahead-free")
+                raise RuntimeError("Prebuilt historical universe is not certified point-in-time and lookahead-free")
+            if len(prebuilt_membership)!=int(prebuilt_summary.get("snapshot_count",len(prebuilt_membership))):
+                raise RuntimeError("Prebuilt universe full-artifact snapshot count does not match its summary")
             if any(len(values)>target_max for values in prebuilt_membership.values()):
                 raise RuntimeError("Prebuilt universe exceeds the configured per-hour symbol cap")
-            symbols=sorted({symbol for values in prebuilt_membership.values() for symbol in values})
-            if "BTCUSDT" in symbols or symbols!=sorted(prebuilt_summary.get("symbols",[])):
-                raise RuntimeError("Prebuilt universe symbol union failed validation or includes BTC directional entries")
+            full_symbols=sorted({symbol for values in prebuilt_membership.values() for symbol in values})
+            if "BTCUSDT" in full_symbols or full_symbols!=sorted(prebuilt_summary.get("symbols",[])):
+                raise RuntimeError("Prebuilt universe full-artifact symbol union failed validation or includes BTC directional entries")
+            first_required=start.floor("h")+pd.Timedelta(hours=1)
+            prebuilt_membership={
+                key:values for key,values in prebuilt_membership.items()
+                if first_required<=pd.Timestamp(key).tz_convert("UTC")<=end.floor("h")
+            }
+            if len(prebuilt_membership)!=expected_snapshots:
+                raise RuntimeError(
+                    f"Prebuilt universe requested-window coverage mismatch: {len(prebuilt_membership)} != {expected_snapshots}"
+                )
             hourly_snapshots=prebuilt_membership
+            symbols=sorted({symbol for values in hourly_snapshots.values() for symbol in values})
             hourly_counts=json.loads(counts_path.read_text(encoding="utf-8")) if counts_path and counts_path.is_file() else []
+            if hourly_counts:
+                hourly_counts=[
+                    row for row in hourly_counts
+                    if first_required<=pd.Timestamp(row.get("snapshot_time_utc")).tz_convert("UTC")<=end.floor("h")
+                ]
+                if len(hourly_counts)!=expected_snapshots:
+                    raise RuntimeError(
+                        f"Prebuilt universe volume-record coverage mismatch: {len(hourly_counts)} != {expected_snapshots}"
+                    )
+            # Preserve the certified point-in-time membership; only crop the artifact to the requested replay window.
+            prebuilt_summary=dict(prebuilt_summary)
+            prebuilt_summary["period_start"]=start.isoformat()
+            prebuilt_summary["period_end"]=end.isoformat()
+            prebuilt_summary["days"]=DAYS
+            prebuilt_summary["symbols"]=symbols
+            prebuilt_summary["selected_union_count"]=len(symbols)
+            prebuilt_summary["snapshot_count"]=len(hourly_snapshots)
+            prebuilt_summary["coverage_hours"]=len(hourly_snapshots)
+            prebuilt_summary["first_snapshot_utc"]=min(hourly_snapshots)
+            prebuilt_summary["last_snapshot_utc"]=max(hourly_snapshots)
             universe_source=prebuilt_summary["source"]
             universe_snapshot={
                 key:prebuilt_summary.get(key) for key in (
