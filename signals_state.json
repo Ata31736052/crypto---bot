@@ -181,9 +181,9 @@
       "sent_at": "2026-12-01T19:01:37.017240+03:30"
     }
   },
-  "total_scans": 729,
+  "total_scans": 730,
   "total_signals": 490,
-  "last_scan": "2026-12-07T05:01:21.399133+03:30",
+  "last_scan": "2026-12-07T06:01:39.439374+03:30",
   "state_schema_version": 2,
   "spot_positions": {},
   "spot_position_events": [
