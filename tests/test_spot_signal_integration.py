@@ -268,3 +268,42 @@ class SpotClosedCandleBoundaryTests(unittest.TestCase):
             "high": 150.0, "low": 50.0, "close": 100.0,
         }])
         self.assertTrue(main._latest_closed_spot_candles(frame, now).empty)
+
+
+class NotificationOutboxRetentionTests(unittest.TestCase):
+    def test_oldest_terminal_records_are_pruned_to_hard_limit(self):
+        outbox = {
+            f"done-{i}": {"status": "delivered", "message": "x"}
+            for i in range(500)
+        }
+        outbox["in-flight"] = {"status": "sending", "message": "keep"}
+        self.assertTrue(main._trim_notification_outbox(outbox, max_entries=500))
+        self.assertEqual(len(outbox), 500)
+        self.assertIn("in-flight", outbox)
+        self.assertNotIn("done-0", outbox)
+        self.assertIn("done-499", outbox)
+
+    def test_capacity_is_not_freed_by_evicting_in_flight_records(self):
+        outbox = {
+            f"sending-{i}": {"status": "sending", "message": "keep"}
+            for i in range(501)
+        }
+        self.assertFalse(main._trim_notification_outbox(outbox, max_entries=500))
+        self.assertEqual(len(outbox), 501)
+        self.assertIn("sending-0", outbox)
+        self.assertIn("sending-500", outbox)
+
+    def test_notification_intent_blocks_when_no_terminal_record_can_be_pruned(self):
+        state = main.get_empty_state()
+        state["notification_outbox"] = {
+            f"sending-{i}": {"status": "sending", "message": "keep"}
+            for i in range(500)
+        }
+        with patch("main.save_bot_state") as save:
+            result = main._record_notification_intent(
+                state, "new-event", "message", {"symbol": "ETHUSDT"}
+            )
+        self.assertFalse(result)
+        self.assertNotIn("new-event", state["notification_outbox"])
+        self.assertEqual(len(state["notification_outbox"]), 500)
+        save.assert_not_called()
