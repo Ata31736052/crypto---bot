@@ -6137,8 +6137,25 @@ def _notification_outbox(state):
     return outbox
 
 
+def _trim_notification_outbox(outbox, max_entries=500):
+    """Prune oldest terminal records; never evict an in-flight/ambiguous intent."""
+    if not isinstance(outbox, dict) or max_entries < 1:
+        return False
+    excess = len(outbox) - max_entries
+    if excess <= 0:
+        return True
+    terminal = [
+        key for key, record in outbox.items()
+        if isinstance(record, dict)
+        and record.get("status") in ("delivered", "delivery_unknown")
+    ]
+    for key in terminal[:excess]:
+        outbox.pop(key, None)
+    return len(outbox) <= max_entries
+
+
 def _record_notification_intent(state, event_id, message, metadata):
-    """Persist the send intent before contacting Telegram (at-most-once policy)."""
+    """Persist a bounded send intent before contacting Telegram (at-most-once)."""
     outbox = _notification_outbox(state)
     if event_id in outbox:
         return False
@@ -6148,11 +6165,10 @@ def _record_notification_intent(state, event_id, message, metadata):
         "metadata": metadata if isinstance(metadata, dict) else {},
         "created_at": now_iran().isoformat(),
     }
-    # Bound the journal while retaining recent delivery evidence.
-    if len(outbox) > 500:
-        for old_key in list(outbox)[:len(outbox) - 500]:
-            if outbox[old_key].get("status") in ("delivered", "delivery_unknown"):
-                outbox.pop(old_key, None)
+    if not _trim_notification_outbox(outbox):
+        outbox.pop(event_id, None)
+        log("Notification outbox is full of non-terminal records; alert blocked")
+        return False
     return save_bot_state(state)
 
 
@@ -6165,6 +6181,7 @@ def _record_notification_result(state, event_id, delivered):
     record["attempted_at"] = now_iran().isoformat()
     if not delivered:
         record["note"] = "Telegram response did not confirm delivery; automatic retry disabled to avoid duplicates"
+    _trim_notification_outbox(outbox)
     saved = save_bot_state(state)
     if not saved:
         log(f"CRITICAL: Telegram result for {event_id} could not be persisted; restart will classify it as delivery_unknown")
@@ -6723,6 +6740,9 @@ def process_signal(signal, state, history):
             "metadata": {"symbol": symbol, "side": "BUY"},
             "created_at": now_iran().isoformat(),
         }
+        if not _trim_notification_outbox(staged_outbox):
+            log(f"Spot BUY alert blocked: {symbol} | notification outbox capacity exhausted")
+            return {"sent": False, "duplicate": False, "reason": "NOTIFICATION_OUTBOX_FULL"}
         if not save_bot_state(staged):
             log(f"Spot BUY alert blocked: {symbol} | pre-send state persistence failed")
             return {"sent": False, "duplicate": False, "reason": "STATE_SAVE_FAILED_BEFORE_ALERT"}
@@ -6779,11 +6799,15 @@ def process_signal(signal, state, history):
     })
     mark_signal_sent(signal, staged)
     staged["total_signals"] = safe_int(staged.get("total_signals", 0)) + 1
-    _notification_outbox(staged)[event_id] = {
+    staged_outbox = _notification_outbox(staged)
+    staged_outbox[event_id] = {
         "status": "sending", "message": message,
         "metadata": {"symbol": symbol, "side": "SELL"},
         "created_at": alert_time,
     }
+    if not _trim_notification_outbox(staged_outbox):
+        log(f"Spot SELL alert blocked: {symbol} | notification outbox capacity exhausted")
+        return {"sent": False, "duplicate": False, "reason": "NOTIFICATION_OUTBOX_FULL"}
     if not save_bot_state(staged):
         log(f"Spot SELL alert blocked: {symbol} | pre-send state persistence failed")
         return {"sent": False, "duplicate": False, "reason": "STATE_SAVE_FAILED_BEFORE_ALERT"}
@@ -6894,11 +6918,16 @@ def manage_open_spot_positions(state):
                 "remaining_quantity_proposed": remaining, "time": alert_time,
                 "candle_time": candle_time, "execution_confirmed": False,
             })
-            _notification_outbox(staged)[event_id] = {
+            staged_outbox = _notification_outbox(staged)
+            staged_outbox[event_id] = {
                 "status": "sending", "message": message,
                 "metadata": {"symbol": symbol, "event": event, "candle_time": candle_time},
                 "created_at": alert_time,
             }
+            if not _trim_notification_outbox(staged_outbox):
+                errors += 1
+                log(f"Spot exit alert blocked: {symbol} | notification outbox capacity exhausted")
+                continue
             if not save_bot_state(staged):
                 errors += 1
                 log(f"Spot exit alert blocked: {symbol} | pre-send state persistence failed; candle remains eligible")
