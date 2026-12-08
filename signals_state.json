@@ -201,9 +201,9 @@
       "sent_at": "2026-12-08T06:01:23.816541+03:30"
     }
   },
-  "total_scans": 745,
+  "total_scans": 746,
   "total_signals": 492,
-  "last_scan": "2026-12-08T07:01:22.715845+03:30",
+  "last_scan": "2026-12-08T08:01:23.449936+03:30",
   "state_schema_version": 2,
   "spot_positions": {
     "PAXG": {
@@ -220,7 +220,7 @@
       "tp1_done": false,
       "opened_at": "2026-12-08T04:01:28.233394+03:30",
       "entry_candle_time": "2026-12-07 23:00:00+00:00",
-      "last_checked_candle": "2026-12-08T02:00:00+00:00",
+      "last_checked_candle": "2026-12-08T03:00:00+00:00",
       "signal_key": "",
       "entry_score": 94,
       "entry_engine": "REVERSAL",
@@ -240,7 +240,7 @@
       "tp1_done": false,
       "opened_at": "2026-12-08T06:01:23.399514+03:30",
       "entry_candle_time": "2026-12-08 01:00:00+00:00",
-      "last_checked_candle": "2026-12-08T02:00:00+00:00",
+      "last_checked_candle": "2026-12-08T03:00:00+00:00",
       "signal_key": "",
       "entry_score": 94,
       "entry_engine": "REVERSAL",
