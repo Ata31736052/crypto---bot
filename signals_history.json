@@ -27624,7 +27624,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 00:00:00+00:00",
         "window_end": "2026-12-08 01:00:00+00:00",
-        "observed_at": "2026-12-08T09:00:46.667060+03:30",
+        "observed_at": "2026-12-08T09:38:19.408935+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27637,7 +27637,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 00:00:00+00:00",
         "window_end": "2026-12-08 02:00:00+00:00",
-        "observed_at": "2026-12-08T09:00:46.668259+03:30",
+        "observed_at": "2026-12-08T09:38:19.410060+03:30",
         "engine_version": 57
       },
       "4h": {
@@ -27650,7 +27650,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 00:00:00+00:00",
         "window_end": "2026-12-08 04:00:00+00:00",
-        "observed_at": "2026-12-08T09:00:46.669479+03:30",
+        "observed_at": "2026-12-08T09:38:19.411214+03:30",
         "engine_version": 57
       }
     },
@@ -27740,7 +27740,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 03:00:00+00:00",
-        "observed_at": "2026-12-08T09:00:46.788025+03:30",
+        "observed_at": "2026-12-08T09:38:19.519112+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27753,7 +27753,20 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 04:00:00+00:00",
-        "observed_at": "2026-12-08T09:00:46.789285+03:30",
+        "observed_at": "2026-12-08T09:38:19.520317+03:30",
+        "engine_version": 57
+      },
+      "4h": {
+        "close": 3760.34,
+        "change_percent": -0.0412,
+        "mfe_percent": 0.2565,
+        "mae_percent": 0.378,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-08 02:00:00+00:00",
+        "window_end": "2026-12-08 06:00:00+00:00",
+        "observed_at": "2026-12-08T09:38:19.521420+03:30",
         "engine_version": 57
       }
     },
