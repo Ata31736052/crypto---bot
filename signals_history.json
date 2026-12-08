@@ -27745,7 +27745,7 @@
     "atr_percent": 0.42349395198778905,
     "btc_regime": "NEUTRAL",
     "candle_time": "2026-12-08 01:00:00+00:00",
-    "outcome_status": "OPEN",
+    "outcome_status": "FINAL",
     "outcome_created_at": "2026-12-08T06:01:23.816554+03:30",
     "horizons": {
       "1h": {
@@ -27758,7 +27758,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 03:00:00+00:00",
-        "observed_at": "2026-12-08T13:00:45.620730+03:30",
+        "observed_at": "2026-12-08T14:00:49.388393+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27771,7 +27771,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 04:00:00+00:00",
-        "observed_at": "2026-12-08T13:00:45.621602+03:30",
+        "observed_at": "2026-12-08T14:00:49.389363+03:30",
         "engine_version": 57
       },
       "4h": {
@@ -27784,14 +27784,27 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 06:00:00+00:00",
-        "observed_at": "2026-12-08T13:00:45.622493+03:30",
+        "observed_at": "2026-12-08T14:00:49.390329+03:30",
+        "engine_version": 57
+      },
+      "8h": {
+        "close": 3760.59,
+        "change_percent": -0.0346,
+        "mfe_percent": 0.2565,
+        "mae_percent": 0.378,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-08 02:00:00+00:00",
+        "window_end": "2026-12-08 10:00:00+00:00",
+        "observed_at": "2026-12-08T14:00:49.391297+03:30",
         "engine_version": 57
       }
     },
-    "first_event": null,
+    "first_event": "NO_LEVEL_HIT",
     "first_event_time": null,
-    "mfe_percent": 0.0,
-    "mae_percent": 0.0,
+    "mfe_percent": 0.2565,
+    "mae_percent": 0.378,
     "reasons": [
       "Near 72H low (1.05% above)",
       "RSI recovering (47.1 -> 56.6)",
@@ -27840,7 +27853,12 @@
     "tp2_reached": false,
     "sl_reached": false,
     "ambiguous_event": false,
-    "performance": {},
-    "outcome_engine_version": 57
+    "performance": {
+      "mfe_percent": 0.2565,
+      "mae_percent": 0.378
+    },
+    "outcome_engine_version": 57,
+    "finalized_at": "2026-12-08T14:00:49.392214+03:30",
+    "outcome_reason": "8h_observation_completed_without_SL_or_TP"
   }
 ]
