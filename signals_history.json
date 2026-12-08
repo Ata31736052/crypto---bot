@@ -27611,7 +27611,7 @@
     "atr_percent": 0.406896589549963,
     "btc_regime": "NEUTRAL",
     "candle_time": "2026-12-07 23:00:00+00:00",
-    "outcome_status": "OPEN",
+    "outcome_status": "FINAL",
     "outcome_created_at": "2026-12-08T04:01:28.788685+03:30",
     "horizons": {
       "1h": {
@@ -27624,7 +27624,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 00:00:00+00:00",
         "window_end": "2026-12-08 01:00:00+00:00",
-        "observed_at": "2026-12-08T11:00:51.876187+03:30",
+        "observed_at": "2026-12-08T12:00:49.438458+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27637,7 +27637,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 00:00:00+00:00",
         "window_end": "2026-12-08 02:00:00+00:00",
-        "observed_at": "2026-12-08T11:00:51.878173+03:30",
+        "observed_at": "2026-12-08T12:00:49.439663+03:30",
         "engine_version": 57
       },
       "4h": {
@@ -27650,14 +27650,27 @@
         "sl_reached": false,
         "window_start": "2026-12-08 00:00:00+00:00",
         "window_end": "2026-12-08 04:00:00+00:00",
-        "observed_at": "2026-12-08T11:00:51.880213+03:30",
+        "observed_at": "2026-12-08T12:00:49.440900+03:30",
+        "engine_version": 57
+      },
+      "8h": {
+        "close": 3761.18,
+        "change_percent": 0.1619,
+        "mfe_percent": 0.526,
+        "mae_percent": 0.392,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-08 00:00:00+00:00",
+        "window_end": "2026-12-08 08:00:00+00:00",
+        "observed_at": "2026-12-08T12:00:49.442128+03:30",
         "engine_version": 57
       }
     },
-    "first_event": null,
+    "first_event": "NO_LEVEL_HIT",
     "first_event_time": null,
-    "mfe_percent": 0.0,
-    "mae_percent": 0.0,
+    "mfe_percent": 0.526,
+    "mae_percent": 0.392,
     "reasons": [
       "Near 72H low (0.98% above)",
       "RSI recovering (54.6 -> 54.9)",
@@ -27707,8 +27720,13 @@
     "tp2_reached": false,
     "sl_reached": false,
     "ambiguous_event": false,
-    "performance": {},
-    "outcome_engine_version": 57
+    "performance": {
+      "mfe_percent": 0.526,
+      "mae_percent": 0.392
+    },
+    "outcome_engine_version": 57,
+    "finalized_at": "2026-12-08T12:00:49.443310+03:30",
+    "outcome_reason": "8h_observation_completed_without_SL_or_TP"
   },
   {
     "timestamp": "2026-12-08T06:01:23.816551+03:30",
@@ -27740,7 +27758,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 03:00:00+00:00",
-        "observed_at": "2026-12-08T11:00:52.000722+03:30",
+        "observed_at": "2026-12-08T12:00:49.562760+03:30",
         "engine_version": 57
       },
       "2h": {
@@ -27753,7 +27771,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 04:00:00+00:00",
-        "observed_at": "2026-12-08T11:00:52.002747+03:30",
+        "observed_at": "2026-12-08T12:00:49.564024+03:30",
         "engine_version": 57
       },
       "4h": {
@@ -27766,7 +27784,7 @@
         "sl_reached": false,
         "window_start": "2026-12-08 02:00:00+00:00",
         "window_end": "2026-12-08 06:00:00+00:00",
-        "observed_at": "2026-12-08T11:00:52.004784+03:30",
+        "observed_at": "2026-12-08T12:00:49.565261+03:30",
         "engine_version": 57
       }
     },
