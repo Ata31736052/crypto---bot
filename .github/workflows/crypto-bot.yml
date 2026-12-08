@@ -3,6 +3,9 @@ name: Crypto Signal Bot v63.14.15 | Extended History Outcome Repair
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - experiment/spot-alert-only-capital-guard-20261208
   pull_request:
   schedule:
     - cron: '7 * * * *'
@@ -17,6 +20,8 @@ concurrency:
 
 jobs:
   scan:
+    # The experiment branch push is test-only; never run the live scanner there.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/experiment/spot-alert-only-capital-guard-20261208'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -252,3 +257,32 @@ jobs:
           git push origin "HEAD:$GITHUB_REF_NAME"
           echo "Spot position state and signal history persisted to $GITHUB_REF_NAME."
 
+
+
+  spot-tests:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/spot-alert-only-capital-guard-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUN_ONCE: '0'
+      TELEGRAM_TEST_ON_START: '0'
+      DRY_RUN: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+      - name: Run independent Spot integration and lifecycle tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p 'test_spot*.py' -v
