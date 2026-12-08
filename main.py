@@ -6102,9 +6102,15 @@ def load_bot_state():
             record["status"] = "delivery_unknown"
             record["recovered_at"] = now_iran().isoformat()
             recovered = True
+    outbox_before_trim = len(state["notification_outbox"])
+    bounded = _trim_notification_outbox(state["notification_outbox"])
+    outbox_trimmed = len(state["notification_outbox"]) != outbox_before_trim
     if recovered:
         log("Recovered ambiguous Telegram delivery; manual reconciliation required (no automatic resend)")
+    if recovered or outbox_trimmed:
         save_bot_state(state)
+    if not bounded:
+        log("CRITICAL: notification outbox exceeds capacity with non-terminal records; new alerts will be blocked")
 
     return state
 
