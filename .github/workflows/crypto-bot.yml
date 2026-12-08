@@ -20,8 +20,8 @@ concurrency:
 
 jobs:
   scan:
-    # The experiment branch push is test-only; never run the live scanner there.
-    if: github.event_name != 'push' || github.ref != 'refs/heads/experiment/spot-alert-only-capital-guard-20261208'
+    # The experiment branch is test-only for every event; never run the live scanner there.
+    if: github.ref != 'refs/heads/experiment/spot-alert-only-capital-guard-20261208'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -261,6 +261,8 @@ jobs:
 
   spot-tests:
     if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/spot-alert-only-capital-guard-20261208'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
