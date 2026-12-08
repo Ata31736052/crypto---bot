@@ -201,9 +201,9 @@
       "sent_at": "2026-12-08T06:01:23.816541+03:30"
     }
   },
-  "total_scans": 756,
+  "total_scans": 757,
   "total_signals": 492,
-  "last_scan": "2026-12-08T16:01:34.173246+03:30",
+  "last_scan": "2026-12-08T17:01:29.779534+03:30",
   "state_schema_version": 2,
   "spot_positions": {
     "PAXG": {
@@ -220,11 +220,21 @@
       "tp1_done": false,
       "opened_at": "2026-12-08T04:01:28.233394+03:30",
       "entry_candle_time": "2026-12-07 23:00:00+00:00",
-      "last_checked_candle": "2026-12-08T11:00:00+00:00",
+      "last_checked_candle": "2026-12-08T12:00:00+00:00",
       "signal_key": "",
       "entry_score": 94,
       "entry_engine": "REVERSAL",
-      "signal_timeframe": "1h"
+      "signal_timeframe": "1h",
+      "exit_alert_pending": {
+        "event": "TREND_INVALIDATION_EXIT",
+        "price": 3751.53,
+        "quantity": 0.1926079013539381,
+        "remaining_quantity_proposed": 0.0,
+        "time": "2026-12-08T17:00:57.273289+03:30",
+        "candle_time": "2026-12-08T12:00:00+00:00",
+        "execution_confirmed": false
+      },
+      "last_exit_alert_event": "TREND_INVALIDATION_EXIT"
     },
     "XAUT": {
       "symbol": "XAUT",
@@ -346,7 +356,30 @@
       "remaining_quantity": 0.0,
       "time": "2026-12-02T04:00:56.092253+03:30",
       "candle_time": "2026-12-01T23:00:00+00:00"
+    },
+    {
+      "symbol": "PAXG",
+      "event": "EXIT_ALERT_ONLY",
+      "exit_event": "TREND_INVALIDATION_EXIT",
+      "price": 3751.53,
+      "quantity": 0.1926079013539381,
+      "remaining_quantity_proposed": 0.0,
+      "time": "2026-12-08T17:00:57.273289+03:30",
+      "candle_time": "2026-12-08T12:00:00+00:00",
+      "execution_confirmed": false
     }
   ],
-  "notification_outbox": {}
+  "notification_outbox": {
+    "EXIT|PAXG|TREND_INVALIDATION_EXIT|2026-12-08T12:00:00+00:00": {
+      "status": "delivered",
+      "message": "🔔 <b>SPOT SELL / EXIT ALERT</b>\n━━━━━━━━━━━━━━━━━━\n🪙 <b>PAXG</b>\n📌 <b>ساختار روند یک‌ساعته نقض شد؛ خروج از باقی‌مانده</b>\n💰 قیمت خروج مرجع: <b>3751.53</b>\n📦 مقدار پیشنهادی خروج: <b>0.19260790</b>\n📦 مقدار باقی‌مانده: <b>0.00000000</b>\n🛡 حد ضرر جدید: <b>3703.18</b>\n📝 دلیل: CLOSED_1H_TREND_INVALIDATION\n\n⚠️ <i>این فقط هشدار است؛ هیچ سفارش فروشی خودکار ثبت نشده است.</i>",
+      "metadata": {
+        "symbol": "PAXG",
+        "event": "TREND_INVALIDATION_EXIT",
+        "candle_time": "2026-12-08T12:00:00+00:00"
+      },
+      "created_at": "2026-12-08T17:00:57.273289+03:30",
+      "attempted_at": "2026-12-08T17:00:57.868134+03:30"
+    }
+  }
 }
