@@ -307,3 +307,21 @@ class NotificationOutboxRetentionTests(unittest.TestCase):
         self.assertNotIn("new-event", state["notification_outbox"])
         self.assertEqual(len(state["notification_outbox"]), 500)
         save.assert_not_called()
+
+
+    def test_load_trims_legacy_oversized_outbox_and_persists_recovery(self):
+        saved = {
+            "state_schema_version": main.STATE_SCHEMA_VERSION,
+            "last_signals": {}, "spot_positions": {}, "spot_position_events": [],
+            "notification_outbox": {
+                f"old-{i}": {"status": "delivered", "message": "x"}
+                for i in range(505)
+            },
+        }
+        with patch("main.load_json_file", return_value=saved), \
+             patch("main.save_bot_state", return_value=True) as save:
+            loaded = main.load_bot_state()
+        self.assertEqual(len(loaded["notification_outbox"]), 500)
+        self.assertNotIn("old-0", loaded["notification_outbox"])
+        self.assertIn("old-504", loaded["notification_outbox"])
+        save.assert_called_once()
