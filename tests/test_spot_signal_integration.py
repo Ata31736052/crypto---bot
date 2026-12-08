@@ -55,6 +55,7 @@ class SpotSignalIntegrationTests(unittest.TestCase):
         first = self.make_buy()
         with patch("main.prepare_signal_message", return_value="BUY TEST"), \
              patch("main.save_bot_state", return_value=True), \
+             patch("main.send_telegram_message", return_value=True), \
              patch("main.save_signal_history", return_value=True):
             first_result = main.process_signal(first, state, history)
         self.assertTrue(first_result["sent"])
