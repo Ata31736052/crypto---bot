@@ -140,6 +140,13 @@ jobs:
                 main.PRO_MIN_VOLUME_RATIO, main.PRO_MIN_30M_CONFIRMATIONS)
           PY
 
+      - name: Run independent Spot integration and lifecycle tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_ONCE=0 TELEGRAM_TEST_ON_START=0 python -m unittest discover -s tests -p 'test_spot*.py' -v
+          echo "Independent Spot integration and lifecycle tests: PASS"
+
       - name: Verify Telegram delivery configuration
         if: github.event_name != 'pull_request'
         shell: bash
