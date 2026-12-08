@@ -4583,6 +4583,8 @@ RISK_PER_TRADE = 0.01
 # 1% از سرمایه
 
 MAX_POSITION_USDT = 1000.0
+# Aggregate cap across all tracked open Spot entries (not a per-symbol cap).
+MAX_TOTAL_OPEN_POSITION_USDT = ACCOUNT_SIZE_USDT
 
 MIN_STOP_DISTANCE_PERCENT = 0.30
 MAX_STOP_DISTANCE_PERCENT = 13.0
@@ -6612,8 +6614,28 @@ def _append_spot_position_event(state, event):
     state["spot_position_events"] = events[-500:]
 
 
+def get_open_spot_notional_usdt(state):
+    """Conservatively sum notional for all tracked OPEN Spot positions.
+
+    Use initial_quantity when available so an alert-only partial exit cannot
+    silently free buying capacity before a real execution is confirmed.
+    """
+    positions = state.get("spot_positions", {}) if isinstance(state, dict) else {}
+    if not isinstance(positions, dict):
+        return 0.0
+    total = 0.0
+    for position in positions.values():
+        if not isinstance(position, dict) or str(position.get("status", "")).upper() != "OPEN":
+            continue
+        entry = safe_float(position.get("entry"), 0.0)
+        quantity = safe_float(position.get("initial_quantity", position.get("remaining_quantity")), 0.0)
+        if entry > 0 and quantity > 0:
+            total += entry * quantity
+    return total
+
+
 def process_signal(signal, state, history):
-    """Process long-only Spot BUY entries and SELL-as-exit alerts."""
+    """Process long-only Spot BUY entries and alert-only SELL candidates."""
     if not signal:
         return {"sent": False, "duplicate": False, "reason": "EMPTY_SIGNAL"}
 
@@ -6662,18 +6684,22 @@ def process_signal(signal, state, history):
         if not send_telegram_message(message):
             return {"sent": False, "duplicate": False, "reason": "EXIT_ALERT_NOT_SENT"}
 
-        closed_position = dict(position)
-        closed_position.update({
-            "status": "CLOSED",
-            "remaining_quantity": 0.0,
-            "last_exit_event": "SELL_SIGNAL_EXIT",
-            "closed_at": now_iran().isoformat(),
-        })
-        positions.pop(symbol, None)
-        _append_spot_position_event(state, {
-            "symbol": symbol, "event": "SELL_SIGNAL_EXIT", "price": price,
-            "quantity": quantity, "time": now_iran().isoformat(),
+        # Telegram delivery is an alert, not an exchange fill. Keep the
+        # tracked position OPEN and explicitly mark the alert as unconfirmed.
+        alert_time = now_iran().isoformat()
+        position["exit_alert_pending"] = {
+            "event": "SELL_SIGNAL_ALERT_ONLY",
+            "price": price,
+            "quantity": quantity,
+            "time": alert_time,
             "signal_candle_time": signal.get("candle_time"),
+            "execution_confirmed": False,
+        }
+        _append_spot_position_event(state, {
+            "symbol": symbol, "event": "SELL_SIGNAL_ALERT_ONLY", "price": price,
+            "quantity": quantity, "time": alert_time,
+            "signal_candle_time": signal.get("candle_time"),
+            "execution_confirmed": False,
         })
         mark_signal_sent(signal, state)
         state["total_signals"] = safe_int(state.get("total_signals", 0)) + 1
@@ -6691,6 +6717,24 @@ def process_signal(signal, state, history):
     except (TypeError, ValueError) as exc:
         log(f"Spot BUY position rejected: {symbol} | {exc}")
         return {"sent": False, "duplicate": False, "reason": "INVALID_SPOT_BUY_POSITION"}
+
+    current_notional = get_open_spot_notional_usdt(state)
+    requested_notional = safe_float(new_position.get("entry"), 0.0) * safe_float(
+        new_position.get("initial_quantity"), 0.0
+    )
+    aggregate_cap = min(ACCOUNT_SIZE_USDT, MAX_TOTAL_OPEN_POSITION_USDT)
+    if requested_notional <= 0 or current_notional + requested_notional > aggregate_cap + 1e-9:
+        log(
+            f"Spot BUY rejected: {symbol} | aggregate exposure "
+            f"{current_notional + requested_notional:.2f} exceeds cap {aggregate_cap:.2f} USDT"
+        )
+        return {
+            "sent": False, "duplicate": False,
+            "reason": "SPOT_AGGREGATE_EXPOSURE_CAP",
+            "open_notional_usdt": current_notional,
+            "requested_notional_usdt": requested_notional,
+            "aggregate_cap_usdt": aggregate_cap,
+        }
 
     if not send_signal_to_telegram(signal):
         log(f"Signal not sent: {symbol} BUY Reason=TELEGRAM_OR_QUALITY_VALIDATION")
@@ -6736,6 +6780,10 @@ def manage_open_spot_positions(state):
         if not isinstance(position, dict) or str(position.get("status", "")).upper() != "OPEN":
             positions.pop(symbol, None)
             changed = True
+            continue
+        if isinstance(position.get("exit_alert_pending"), dict):
+            # Do not model another exit while the prior alert awaits manual
+            # reconciliation against the user's actual exchange account.
             continue
         try:
             raw = get_klines(symbol, "1h", limit=KLINE_LIMIT_MAIN)
@@ -6789,20 +6837,33 @@ def manage_open_spot_positions(state):
                 log(f"Spot exit alert delivery failed: {symbol} | {event}; candle will be retried")
                 continue
 
-            updated = apply_exit_transition(position, transition)
-            if str(updated.get("status", "")).upper() == "CLOSED":
-                positions.pop(symbol, None)
-            else:
-                positions[symbol] = updated
-            _append_spot_position_event(state, {
-                "symbol": symbol, "event": event,
+            # A Telegram alert is not proof of a Binance execution. Preserve
+            # OPEN status and all quantities until an operator reconciles the
+            # alert with actual fills/balances.
+            alert_time = now_iran().isoformat()
+            position["exit_alert_pending"] = {
+                "event": event,
                 "price": safe_float(transition.get("exit_price"), close),
-                "quantity": quantity, "remaining_quantity": remaining,
-                "time": now_iran().isoformat(), "candle_time": candle_time,
+                "quantity": quantity,
+                "remaining_quantity_proposed": remaining,
+                "time": alert_time,
+                "candle_time": candle_time,
+                "execution_confirmed": False,
+            }
+            position["last_exit_alert_event"] = event
+            position["last_checked_candle"] = candle_time
+            positions[symbol] = position
+            _append_spot_position_event(state, {
+                "symbol": symbol, "event": "EXIT_ALERT_ONLY",
+                "exit_event": event,
+                "price": safe_float(transition.get("exit_price"), close),
+                "quantity": quantity, "remaining_quantity_proposed": remaining,
+                "time": alert_time, "candle_time": candle_time,
+                "execution_confirmed": False,
             })
             events += 1
             changed = True
-            log(f"Spot exit alert sent: {symbol} | {event} | qty={quantity:.8f}")
+            log(f"Spot exit alert sent (execution unconfirmed): {symbol} | {event} | qty={quantity:.8f}")
         except Exception as exc:
             errors += 1
             log(f"Spot exit monitor error: {symbol} | {exc}")
