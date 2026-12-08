@@ -48,6 +48,25 @@ class SpotSignalIntegrationTests(unittest.TestCase):
         self.assertEqual(result["reason"], "SPOT_SHORT_DISABLED_NO_OPEN_POSITION")
         send.assert_not_called()
 
+    def test_aggregate_open_notional_cap_blocks_additional_buy(self):
+        state = main.get_empty_state()
+        history = []
+        first = self.make_buy()
+        with patch("main.send_signal_to_telegram", return_value=True), \
+             patch("main.save_bot_state", return_value=True), \
+             patch("main.save_signal_history", return_value=True):
+            first_result = main.process_signal(first, state, history)
+        self.assertTrue(first_result["sent"])
+
+        second = {**self.make_buy(), "symbol": "SOLUSDT", "position_quantity": 9.0,
+                  "candle_time": "2026-01-01T01:00:00+00:00"}
+        with patch("main.send_signal_to_telegram") as send:
+            result = main.process_signal(second, state, history)
+        self.assertEqual(result["reason"], "SPOT_AGGREGATE_EXPOSURE_CAP")
+        self.assertAlmostEqual(result["open_notional_usdt"], 200.0)
+        self.assertAlmostEqual(result["requested_notional_usdt"], 900.0)
+        send.assert_not_called()
+
     def test_sell_closes_only_an_existing_spot_buy(self):
         state = main.get_empty_state()
         state["spot_positions"]["ETHUSDT"] = build_open_spot_position(
@@ -59,8 +78,11 @@ class SpotSignalIntegrationTests(unittest.TestCase):
              patch("main.save_bot_state", return_value=True):
             result = main.process_signal(sell, state, [])
         self.assertTrue(result["sent"])
-        self.assertNotIn("ETHUSDT", state["spot_positions"])
-        self.assertEqual(state["spot_position_events"][-1]["event"], "SELL_SIGNAL_EXIT")
+        self.assertIn("ETHUSDT", state["spot_positions"])
+        self.assertEqual(state["spot_positions"]["ETHUSDT"]["status"], "OPEN")
+        self.assertFalse(state["spot_positions"]["ETHUSDT"]["exit_alert_pending"]["execution_confirmed"])
+        self.assertEqual(state["spot_position_events"][-1]["event"], "SELL_SIGNAL_ALERT_ONLY")
+        self.assertFalse(state["spot_position_events"][-1]["execution_confirmed"])
 
 
 class SpotExitMonitorIntegrationTests(unittest.TestCase):
@@ -84,8 +106,14 @@ class SpotExitMonitorIntegrationTests(unittest.TestCase):
              patch("main.save_bot_state", return_value=True):
             stats = main.manage_open_spot_positions(state)
         self.assertEqual(stats["events"], 1)
-        self.assertNotIn("ETHUSDT", state["spot_positions"])
-        self.assertEqual(state["spot_position_events"][-1]["event"], "STOP_LOSS")
+        self.assertIn("ETHUSDT", state["spot_positions"])
+        tracked = state["spot_positions"]["ETHUSDT"]
+        self.assertEqual(tracked["status"], "OPEN")
+        self.assertEqual(tracked["remaining_quantity"], 2.0)
+        self.assertEqual(tracked["exit_alert_pending"]["event"], "STOP_LOSS")
+        self.assertFalse(tracked["exit_alert_pending"]["execution_confirmed"])
+        self.assertEqual(state["spot_position_events"][-1]["event"], "EXIT_ALERT_ONLY")
+        self.assertFalse(state["spot_position_events"][-1]["execution_confirmed"])
 
     def test_failed_telegram_exit_is_retried_without_advancing_state(self):
         buy = {
