@@ -27624,7 +27624,20 @@
         "sl_reached": false,
         "window_start": "2026-12-08 00:00:00+00:00",
         "window_end": "2026-12-08 01:00:00+00:00",
-        "observed_at": "2026-12-08T05:00:58.519148+03:30",
+        "observed_at": "2026-12-08T06:00:41.900663+03:30",
+        "engine_version": 57
+      },
+      "2h": {
+        "close": 3763.02,
+        "change_percent": 0.2109,
+        "mfe_percent": 0.3337,
+        "mae_percent": 0.392,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-08 00:00:00+00:00",
+        "window_end": "2026-12-08 02:00:00+00:00",
+        "observed_at": "2026-12-08T06:00:41.901474+03:30",
         "engine_version": 57
       }
     },
@@ -27683,5 +27696,75 @@
     "ambiguous_event": false,
     "performance": {},
     "outcome_engine_version": 57
+  },
+  {
+    "timestamp": "2026-12-08T06:01:23.816551+03:30",
+    "symbol": "XAUT",
+    "signal": "BUY",
+    "score": 94,
+    "strength": "EARLY REVERSAL",
+    "price": 3761.89,
+    "entry": 3761.89,
+    "stop_loss": 3704.79295,
+    "tp1": 3864.6646899999996,
+    "tp2": 3898.9229199999995,
+    "rsi": 56.649345054786544,
+    "adx": 23.88929650429919,
+    "volume_ratio": 1.6336677540180373,
+    "atr_percent": 0.42349395198778905,
+    "btc_regime": "NEUTRAL",
+    "candle_time": "2026-12-08 01:00:00+00:00",
+    "outcome_status": "OPEN",
+    "outcome_created_at": "2026-12-08T06:01:23.816554+03:30",
+    "horizons": {},
+    "first_event": null,
+    "first_event_time": null,
+    "outcome_reason": null,
+    "mfe_percent": 0.0,
+    "mae_percent": 0.0,
+    "reasons": [
+      "Near 72H low (1.05% above)",
+      "RSI recovering (47.1 -> 56.6)",
+      "RSI bullish divergence",
+      "MACD bullish divergence",
+      "MACD histogram improving",
+      "MACD above signal",
+      "Price near Fibonacci 0.618/0.786 zone",
+      "Volume expansion (1.63x)",
+      "Bullish 1H candle",
+      "Price reclaimed previous close",
+      "30M reversal confirmation",
+      "BTC regime not bearish",
+      "Daily trend bearish (headwind)",
+      "Quality cap: ADX 20-25 -> max 94",
+      "Raw score 100; quality-adjusted score 94",
+      "Professional filter: directional structure",
+      "Professional filter: ADX/DI",
+      "Professional filter: 30M confirmation",
+      "Professional filter: volume/momentum",
+      "Professional filter: multi-timeframe context",
+      "Professional filter: trade structure/R:R",
+      "Professional quality grade: A"
+    ],
+    "htf_gate_observation": {
+      "valid_alignment": 0,
+      "legacy_alignment": 0,
+      "required_alignment": 0,
+      "valid_gate_pass": true,
+      "legacy_gate_pass": true,
+      "statuses": [
+        "4H=NEUTRAL",
+        "Daily=OPPOSED"
+      ],
+      "status_counts": {
+        "ALIGNED": 0,
+        "OPPOSED": 1,
+        "NEUTRAL": 1,
+        "MISSING": 0,
+        "INVALID": 0,
+        "SHORT_DATA": 0
+      },
+      "professional_filter": "PASSED"
+    }
   }
 ]
