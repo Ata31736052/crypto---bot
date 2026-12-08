@@ -6680,10 +6680,6 @@ def process_signal(signal, state, history):
 
     message = None
     if side == "BUY":
-        message = prepare_signal_message(signal)
-        if not message:
-            return {"sent": False, "duplicate": False, "reason": "TELEGRAM_OR_QUALITY_VALIDATION"}
-
         existing = positions.get(symbol)
         if isinstance(existing, dict) and str(existing.get("status", "")).upper() in ("OPEN", "PENDING_ENTRY_ALERT"):
             return {"sent": False, "duplicate": False, "reason": "POSITION_ALREADY_OPEN"}
@@ -6705,6 +6701,9 @@ def process_signal(signal, state, history):
                 "requested_notional_usdt": requested_notional,
                 "aggregate_cap_usdt": aggregate_cap,
             }
+        message = prepare_signal_message(signal)
+        if not message:
+            return {"sent": False, "duplicate": False, "reason": "TELEGRAM_OR_QUALITY_VALIDATION"}
 
         event_id = f"BUY|{get_signal_key(signal)}"
         staged = copy.deepcopy(state)
