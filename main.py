@@ -6661,8 +6661,8 @@ def process_signal(signal, state, history):
         )
         return {"sent": False, "duplicate": True, "reason": "DUPLICATE"}
 
-    # Spot is long-only. A bearish SELL candidate can close an existing BUY,
-    # but it can never open a leveraged/short position.
+    # Spot is long-only. A bearish SELL candidate can emit an exit alert for
+    # an existing BUY, but it cannot close the tracker without fill confirmation.
     if side == "SELL":
         position = positions.get(symbol)
         if not isinstance(position, dict) or str(position.get("status", "")).upper() != "OPEN":
@@ -6705,7 +6705,7 @@ def process_signal(signal, state, history):
         state["total_signals"] = safe_int(state.get("total_signals", 0)) + 1
         save_bot_state(state)
         log(f"Spot position exit alert sent: {symbol} SELL_SIGNAL_EXIT qty={quantity:.8f}")
-        return {"sent": True, "duplicate": False, "exit": True}
+        return {"sent": True, "duplicate": False, "exit_alert": True, "execution_confirmed": False}
 
     # Never pyramid or create a second active position for the same Spot pair.
     existing = positions.get(symbol)
