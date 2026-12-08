@@ -9,6 +9,7 @@
 # =========================================================
 
 import os
+import copy
 import json
 import time
 import traceback
@@ -5893,76 +5894,33 @@ def final_telegram_quality_gate(signal):
     return True
 
 
-def send_signal_to_telegram(
-    signal
-):
-
-    if not signal:
-
-        return False
-
-    if signal.get(
-        "signal"
-    ) not in (
-        "BUY",
-        "SELL"
-    ):
-
-        return False
-
+def prepare_signal_message(signal):
+    """Validate a signal and return its Telegram payload without sending it."""
+    if not signal or str(signal.get("signal", "")).upper() not in ("BUY", "SELL"):
+        return None
     if not final_telegram_quality_gate(signal):
         reasons = signal.get("final_telegram_gate_rejections", [])
         log(f"{signal.get('symbol')} blocked by final_telegram_quality_gate: {' | '.join(map(str, reasons)) or 'unspecified'}")
-        return False
+        return None
+    if not validate_signal_quality(signal):
+        log(f"{signal.get('symbol')} failed signal quality")
+        return None
+    if not validate_risk_levels(signal):
+        log(f"{signal.get('symbol')} failed risk validation")
+        return None
+    return build_signal_message(signal)
 
-    if not validate_signal_quality(
-        signal
-    ):
 
-        log(
-            f"{signal.get('symbol')} "
-            "failed signal quality"
-        )
-
-        return False
-
-    if not validate_risk_levels(
-        signal
-    ):
-
-        log(
-            f"{signal.get('symbol')} "
-            "failed risk validation"
-        )
-
-        return False
-
-    message = build_signal_message(
-        signal
-    )
-
+def send_signal_to_telegram(signal):
+    message = prepare_signal_message(signal)
     if not message:
-
         return False
-
-    success = send_telegram_message(
-        message
-    )
-
+    success = send_telegram_message(message)
     if success:
-
         signal_mode = str(signal.get("signal_mode", "TREND")).upper()
         signal_tf = str(signal.get("signal_timeframe", TIMEFRAME_MAIN)).lower()
         tf_label = "4H" if signal_mode == "4H_SIGNAL" or signal_tf == "4h" else ("DAILY" if signal_mode == "DAILY_SIGNAL" or signal_tf == "1d" else "1H")
-        log(
-            f"Telegram signal sent: "
-            f"{signal.get('symbol')} "
-            f"{signal.get('signal')} "
-            f"TF={tf_label} "
-            f"Mode={signal_mode} "
-            f"Score={signal.get('score')}"
-        )
-
+        log(f"Telegram signal sent: {signal.get('symbol')} {signal.get('signal')} TF={tf_label} Mode={signal_mode} Score={signal.get('score')}")
     return success
 
 
@@ -6074,6 +6032,7 @@ def get_empty_state():
         "last_signals": {},
         "spot_positions": {},
         "spot_position_events": [],
+        "notification_outbox": {},
         "last_scan": None,
         "total_scans": 0,
         "total_signals": 0
@@ -6131,6 +6090,21 @@ def load_bot_state():
 
     if not isinstance(state.get("spot_position_events"), list):
         state["spot_position_events"] = []
+    if not isinstance(state.get("notification_outbox"), dict):
+        state["notification_outbox"] = {}
+
+    # A persisted "sending" record means the process may have stopped after
+    # Telegram accepted the request but before the acknowledgement was saved.
+    # Never auto-retry it: Telegram sendMessage has no idempotency key.
+    recovered = False
+    for record in state["notification_outbox"].values():
+        if isinstance(record, dict) and record.get("status") == "sending":
+            record["status"] = "delivery_unknown"
+            record["recovered_at"] = now_iran().isoformat()
+            recovered = True
+    if recovered:
+        log("Recovered ambiguous Telegram delivery; manual reconciliation required (no automatic resend)")
+        save_bot_state(state)
 
     return state
 
@@ -6154,6 +6128,53 @@ def save_bot_state(
         STATE_FILE,
         state
     )
+
+def _notification_outbox(state):
+    outbox = state.setdefault("notification_outbox", {})
+    if not isinstance(outbox, dict):
+        outbox = {}
+        state["notification_outbox"] = outbox
+    return outbox
+
+
+def _record_notification_intent(state, event_id, message, metadata):
+    """Persist the send intent before contacting Telegram (at-most-once policy)."""
+    outbox = _notification_outbox(state)
+    if event_id in outbox:
+        return False
+    outbox[event_id] = {
+        "status": "sending",
+        "message": message,
+        "metadata": metadata if isinstance(metadata, dict) else {},
+        "created_at": now_iran().isoformat(),
+    }
+    # Bound the journal while retaining recent delivery evidence.
+    if len(outbox) > 500:
+        for old_key in list(outbox)[:len(outbox) - 500]:
+            if outbox[old_key].get("status") in ("delivered", "delivery_unknown"):
+                outbox.pop(old_key, None)
+    return save_bot_state(state)
+
+
+def _record_notification_result(state, event_id, delivered):
+    outbox = _notification_outbox(state)
+    record = outbox.get(event_id)
+    if not isinstance(record, dict):
+        return False
+    record["status"] = "delivered" if delivered else "delivery_unknown"
+    record["attempted_at"] = now_iran().isoformat()
+    if not delivered:
+        record["note"] = "Telegram response did not confirm delivery; automatic retry disabled to avoid duplicates"
+    saved = save_bot_state(state)
+    if not saved:
+        log(f"CRITICAL: Telegram result for {event_id} could not be persisted; restart will classify it as delivery_unknown")
+    return saved
+
+
+def _commit_staged_state(target, staged):
+    target.clear()
+    target.update(staged)
+
 
 
 # =========================================================
@@ -6625,7 +6646,7 @@ def get_open_spot_notional_usdt(state):
         return 0.0
     total = 0.0
     for position in positions.values():
-        if not isinstance(position, dict) or str(position.get("status", "")).upper() != "OPEN":
+        if not isinstance(position, dict) or str(position.get("status", "")).upper() not in ("OPEN", "PENDING_ENTRY_ALERT"):
             continue
         entry = safe_float(position.get("entry"), 0.0)
         quantity = safe_float(position.get("initial_quantity", position.get("remaining_quantity")), 0.0)
@@ -6635,7 +6656,7 @@ def get_open_spot_notional_usdt(state):
 
 
 def process_signal(signal, state, history):
-    """Process long-only Spot BUY entries and alert-only SELL candidates."""
+    """Process Spot alerts with a durable pre-send journal and no auto-retry."""
     if not signal:
         return {"sent": False, "duplicate": False, "reason": "EMPTY_SIGNAL"}
 
@@ -6654,100 +6675,130 @@ def process_signal(signal, state, history):
         signal_tf = str(signal.get("signal_timeframe", TIMEFRAME_MAIN)).lower()
         tf_label = "4H" if signal_mode == "4H_SIGNAL" or signal_tf == "4h" else ("DAILY" if signal_mode == "DAILY_SIGNAL" or signal_tf == "1d" else "1H")
         previous = state.get("last_signals", {}).get(get_signal_key(signal), {})
-        log(
-            f"Duplicate skipped: {symbol} {side} TF={tf_label} Mode={signal_mode} "
-            f"Candle={signal.get('candle_time')} PrevScore={safe_int(previous.get('score', 0))} "
-            f"CurrScore={safe_int(signal.get('score', 0))}"
-        )
+        log(f"Duplicate skipped: {symbol} {side} TF={tf_label} Mode={signal_mode} Candle={signal.get('candle_time')} PrevScore={safe_int(previous.get('score', 0))} CurrScore={safe_int(signal.get('score', 0))}")
         return {"sent": False, "duplicate": True, "reason": "DUPLICATE"}
 
-    # Spot is long-only. A bearish SELL candidate can emit an exit alert for
-    # an existing BUY, but it cannot close the tracker without fill confirmation.
-    if side == "SELL":
-        position = positions.get(symbol)
-        if not isinstance(position, dict) or str(position.get("status", "")).upper() != "OPEN":
-            return {"sent": False, "duplicate": False, "reason": "SPOT_SHORT_DISABLED_NO_OPEN_POSITION"}
+    message = None
+    if side == "BUY":
+        message = prepare_signal_message(signal)
+        if not message:
+            return {"sent": False, "duplicate": False, "reason": "TELEGRAM_OR_QUALITY_VALIDATION"}
 
-        price = safe_float(signal.get("price"), 0.0)
-        if price <= 0:
-            live = get_live_price(symbol)
-            price = safe_float(live.get("price"), 0.0) if live else 0.0
-        if price <= 0:
-            return {"sent": False, "duplicate": False, "reason": "EXIT_PRICE_UNAVAILABLE"}
+        existing = positions.get(symbol)
+        if isinstance(existing, dict) and str(existing.get("status", "")).upper() in ("OPEN", "PENDING_ENTRY_ALERT"):
+            return {"sent": False, "duplicate": False, "reason": "POSITION_ALREADY_OPEN"}
 
-        quantity = safe_float(position.get("remaining_quantity"), 0.0)
-        message = _spot_exit_message(
-            position, "SELL_SIGNAL_EXIT", price, quantity,
-            "Qualified bearish signal on the closed signal timeframe",
-            0.0,
-        )
-        if not send_telegram_message(message):
-            return {"sent": False, "duplicate": False, "reason": "EXIT_ALERT_NOT_SENT"}
+        try:
+            new_position = build_open_spot_position(signal, now_iran().isoformat())
+        except (TypeError, ValueError) as exc:
+            log(f"Spot BUY position rejected: {symbol} | {exc}")
+            return {"sent": False, "duplicate": False, "reason": "INVALID_SPOT_BUY_POSITION"}
 
-        # Telegram delivery is an alert, not an exchange fill. Keep the
-        # tracked position OPEN and explicitly mark the alert as unconfirmed.
-        alert_time = now_iran().isoformat()
-        position["exit_alert_pending"] = {
-            "event": "SELL_SIGNAL_ALERT_ONLY",
-            "price": price,
-            "quantity": quantity,
-            "time": alert_time,
+        current_notional = get_open_spot_notional_usdt(state)
+        requested_notional = safe_float(new_position.get("entry"), 0.0) * safe_float(new_position.get("initial_quantity"), 0.0)
+        aggregate_cap = min(ACCOUNT_SIZE_USDT, MAX_TOTAL_OPEN_POSITION_USDT)
+        if requested_notional <= 0 or current_notional + requested_notional > aggregate_cap + 1e-9:
+            log(f"Spot BUY rejected: {symbol} | aggregate exposure {current_notional + requested_notional:.2f} exceeds cap {aggregate_cap:.2f} USDT")
+            return {
+                "sent": False, "duplicate": False, "reason": "SPOT_AGGREGATE_EXPOSURE_CAP",
+                "open_notional_usdt": current_notional,
+                "requested_notional_usdt": requested_notional,
+                "aggregate_cap_usdt": aggregate_cap,
+            }
+
+        event_id = f"BUY|{get_signal_key(signal)}"
+        staged = copy.deepcopy(state)
+        staged_position = copy.deepcopy(new_position)
+        staged_position["status"] = "PENDING_ENTRY_ALERT"
+        staged_position["entry_alert_pending"] = {
+            "time": now_iran().isoformat(),
             "signal_candle_time": signal.get("candle_time"),
-            "execution_confirmed": False,
+            "delivery_confirmed": False,
         }
-        _append_spot_position_event(state, {
-            "symbol": symbol, "event": "SELL_SIGNAL_ALERT_ONLY", "price": price,
-            "quantity": quantity, "time": alert_time,
-            "signal_candle_time": signal.get("candle_time"),
-            "execution_confirmed": False,
-        })
-        mark_signal_sent(signal, state)
-        state["total_signals"] = safe_int(state.get("total_signals", 0)) + 1
-        save_bot_state(state)
-        log(f"Spot position exit alert sent: {symbol} SELL_SIGNAL_EXIT qty={quantity:.8f}")
-        return {"sent": True, "duplicate": False, "exit_alert": True, "execution_confirmed": False}
+        staged.setdefault("spot_positions", {})[symbol] = staged_position
+        mark_signal_sent(signal, staged)
+        staged["total_signals"] = safe_int(staged.get("total_signals", 0)) + 1
+        staged_outbox = _notification_outbox(staged)
+        staged_outbox[event_id] = {
+            "status": "sending", "message": message,
+            "metadata": {"symbol": symbol, "side": "BUY"},
+            "created_at": now_iran().isoformat(),
+        }
+        if not save_bot_state(staged):
+            log(f"Spot BUY alert blocked: {symbol} | pre-send state persistence failed")
+            return {"sent": False, "duplicate": False, "reason": "STATE_SAVE_FAILED_BEFORE_ALERT"}
+        _commit_staged_state(state, staged)
 
-    # Never pyramid or create a second active position for the same Spot pair.
-    existing = positions.get(symbol)
-    if isinstance(existing, dict) and str(existing.get("status", "")).upper() == "OPEN":
-        return {"sent": False, "duplicate": False, "reason": "POSITION_ALREADY_OPEN"}
+        delivered = send_telegram_message(message)
+        if delivered:
+            state["spot_positions"][symbol]["status"] = "OPEN"
+            state["spot_positions"][symbol].pop("entry_alert_pending", None)
+        else:
+            state["spot_positions"][symbol]["entry_alert_pending"]["delivery_confirmed"] = False
+        saved = _record_notification_result(state, event_id, delivered)
+        if not saved:
+            return {"sent": False, "duplicate": False, "reason": "STATE_SAVE_FAILED_AFTER_ALERT"}
+        if not delivered:
+            log(f"Spot BUY alert delivery is ambiguous: {symbol}; pending entry reserved, no automatic retry")
+            return {"sent": False, "duplicate": False, "reason": "ALERT_DELIVERY_UNKNOWN"}
+        add_signal_to_history(signal, history)
+        if not save_signal_history(history):
+            log(f"Signal history save failed after durable BUY alert: {symbol}")
+        log(f"Spot BUY alert delivered and tracked: {symbol} qty={new_position['remaining_quantity']:.8f}")
+        return {"sent": True, "duplicate": False, "entry": True}
 
-    try:
-        new_position = build_open_spot_position(signal, now_iran().isoformat())
-    except (TypeError, ValueError) as exc:
-        log(f"Spot BUY position rejected: {symbol} | {exc}")
-        return {"sent": False, "duplicate": False, "reason": "INVALID_SPOT_BUY_POSITION"}
+    # SELL is an alert only and requires an already tracked OPEN Spot position.
+    position = positions.get(symbol)
+    if not isinstance(position, dict) or str(position.get("status", "")).upper() != "OPEN":
+        return {"sent": False, "duplicate": False, "reason": "SPOT_SHORT_DISABLED_NO_OPEN_POSITION"}
+    price = safe_float(signal.get("price"), 0.0)
+    if price <= 0:
+        live = get_live_price(symbol)
+        price = safe_float(live.get("price"), 0.0) if live else 0.0
+    if price <= 0:
+        return {"sent": False, "duplicate": False, "reason": "EXIT_PRICE_UNAVAILABLE"}
 
-    current_notional = get_open_spot_notional_usdt(state)
-    requested_notional = safe_float(new_position.get("entry"), 0.0) * safe_float(
-        new_position.get("initial_quantity"), 0.0
+    quantity = safe_float(position.get("remaining_quantity"), 0.0)
+    message = _spot_exit_message(
+        position, "SELL_SIGNAL_EXIT", price, quantity,
+        "Qualified bearish signal on the closed signal timeframe", 0.0,
     )
-    aggregate_cap = min(ACCOUNT_SIZE_USDT, MAX_TOTAL_OPEN_POSITION_USDT)
-    if requested_notional <= 0 or current_notional + requested_notional > aggregate_cap + 1e-9:
-        log(
-            f"Spot BUY rejected: {symbol} | aggregate exposure "
-            f"{current_notional + requested_notional:.2f} exceeds cap {aggregate_cap:.2f} USDT"
-        )
-        return {
-            "sent": False, "duplicate": False,
-            "reason": "SPOT_AGGREGATE_EXPOSURE_CAP",
-            "open_notional_usdt": current_notional,
-            "requested_notional_usdt": requested_notional,
-            "aggregate_cap_usdt": aggregate_cap,
-        }
+    event_id = f"SELL|{get_signal_key(signal)}"
+    staged = copy.deepcopy(state)
+    staged_position = staged["spot_positions"][symbol]
+    alert_time = now_iran().isoformat()
+    staged_position["exit_alert_pending"] = {
+        "event": "SELL_SIGNAL_ALERT_ONLY", "price": price, "quantity": quantity,
+        "time": alert_time, "signal_candle_time": signal.get("candle_time"),
+        "execution_confirmed": False,
+    }
+    _append_spot_position_event(staged, {
+        "symbol": symbol, "event": "SELL_SIGNAL_ALERT_ONLY", "price": price,
+        "quantity": quantity, "time": alert_time,
+        "signal_candle_time": signal.get("candle_time"),
+        "execution_confirmed": False,
+    })
+    mark_signal_sent(signal, staged)
+    staged["total_signals"] = safe_int(staged.get("total_signals", 0)) + 1
+    _notification_outbox(staged)[event_id] = {
+        "status": "sending", "message": message,
+        "metadata": {"symbol": symbol, "side": "SELL"},
+        "created_at": alert_time,
+    }
+    if not save_bot_state(staged):
+        log(f"Spot SELL alert blocked: {symbol} | pre-send state persistence failed")
+        return {"sent": False, "duplicate": False, "reason": "STATE_SAVE_FAILED_BEFORE_ALERT"}
+    _commit_staged_state(state, staged)
 
-    if not send_signal_to_telegram(signal):
-        log(f"Signal not sent: {symbol} BUY Reason=TELEGRAM_OR_QUALITY_VALIDATION")
-        return {"sent": False, "duplicate": False, "reason": "TELEGRAM_OR_QUALITY_VALIDATION"}
-
-    mark_signal_sent(signal, state)
-    positions[symbol] = new_position
-    add_signal_to_history(signal, history)
-    state["total_signals"] = safe_int(state.get("total_signals", 0)) + 1
-    save_bot_state(state)
-    save_signal_history(history)
-    log(f"Spot BUY position opened in tracker: {symbol} qty={new_position['remaining_quantity']:.8f}")
-    return {"sent": True, "duplicate": False, "entry": True}
+    delivered = send_telegram_message(message)
+    saved = _record_notification_result(state, event_id, delivered)
+    if not saved:
+        return {"sent": False, "duplicate": False, "reason": "STATE_SAVE_FAILED_AFTER_ALERT"}
+    if not delivered:
+        log(f"Spot SELL alert delivery is ambiguous: {symbol}; position remains OPEN and no automatic retry")
+        return {"sent": False, "duplicate": False, "reason": "ALERT_DELIVERY_UNKNOWN"}
+    log(f"Spot position exit alert delivered: {symbol} SELL_SIGNAL_EXIT qty={quantity:.8f}")
+    return {"sent": True, "duplicate": False, "exit_alert": True, "execution_confirmed": False}
 
 
 def _latest_closed_spot_candles(frame, now_utc=None):
@@ -6769,7 +6820,7 @@ def _latest_closed_spot_candles(frame, now_utc=None):
 
 
 def manage_open_spot_positions(state):
-    """Check each tracked BUY against the latest closed 1H candle and send exit alerts."""
+    """Monitor closed 1H candles; journal exit alerts before Telegram delivery."""
     positions = state.setdefault("spot_positions", {})
     if not isinstance(positions, dict) or not positions:
         return {"checked": 0, "events": 0, "errors": 0}
@@ -6778,12 +6829,8 @@ def manage_open_spot_positions(state):
     changed = False
     for symbol, position in list(positions.items()):
         if not isinstance(position, dict) or str(position.get("status", "")).upper() != "OPEN":
-            positions.pop(symbol, None)
-            changed = True
             continue
         if isinstance(position.get("exit_alert_pending"), dict):
-            # Do not model another exit while the prior alert awaits manual
-            # reconciliation against the user's actual exchange account.
             continue
         try:
             raw = get_klines(symbol, "1h", limit=KLINE_LIMIT_MAIN)
@@ -6792,8 +6839,6 @@ def manage_open_spot_positions(state):
                 errors += 1
                 log(f"Spot exit monitor skipped: {symbol} | 1H data unavailable")
                 continue
-
-            # Defense in depth: never let a forming candle determine a Spot exit.
             closed_frame = _latest_closed_spot_candles(frame)
             if closed_frame.empty:
                 errors += 1
@@ -6828,51 +6873,61 @@ def manage_open_spot_positions(state):
 
             quantity = safe_float(transition.get("exit_quantity"), 0.0)
             remaining = safe_float(transition.get("remaining_quantity"), 0.0)
+            exit_price = safe_float(transition.get("exit_price"), close)
             message = _spot_exit_message(
-                position, event, transition.get("exit_price", close), quantity,
+                position, event, exit_price, quantity,
                 transition.get("reason", event), remaining,
             )
-            if not send_telegram_message(message):
-                errors += 1
-                log(f"Spot exit alert delivery failed: {symbol} | {event}; candle will be retried")
-                continue
-
-            # A Telegram alert is not proof of a Binance execution. Preserve
-            # OPEN status and all quantities until an operator reconciles the
-            # alert with actual fills/balances.
+            event_id = f"EXIT|{symbol}|{event}|{candle_time}"
+            staged = copy.deepcopy(state)
+            staged_position = staged["spot_positions"][symbol]
             alert_time = now_iran().isoformat()
-            position["exit_alert_pending"] = {
-                "event": event,
-                "price": safe_float(transition.get("exit_price"), close),
-                "quantity": quantity,
-                "remaining_quantity_proposed": remaining,
-                "time": alert_time,
-                "candle_time": candle_time,
-                "execution_confirmed": False,
+            staged_position["exit_alert_pending"] = {
+                "event": event, "price": exit_price, "quantity": quantity,
+                "remaining_quantity_proposed": remaining, "time": alert_time,
+                "candle_time": candle_time, "execution_confirmed": False,
             }
-            position["last_exit_alert_event"] = event
-            position["last_checked_candle"] = candle_time
-            positions[symbol] = position
-            _append_spot_position_event(state, {
-                "symbol": symbol, "event": "EXIT_ALERT_ONLY",
-                "exit_event": event,
-                "price": safe_float(transition.get("exit_price"), close),
-                "quantity": quantity, "remaining_quantity_proposed": remaining,
-                "time": alert_time, "candle_time": candle_time,
-                "execution_confirmed": False,
+            staged_position["last_exit_alert_event"] = event
+            staged_position["last_checked_candle"] = candle_time
+            _append_spot_position_event(staged, {
+                "symbol": symbol, "event": "EXIT_ALERT_ONLY", "exit_event": event,
+                "price": exit_price, "quantity": quantity,
+                "remaining_quantity_proposed": remaining, "time": alert_time,
+                "candle_time": candle_time, "execution_confirmed": False,
             })
-            events += 1
-            changed = True
-            log(f"Spot exit alert sent (execution unconfirmed): {symbol} | {event} | qty={quantity:.8f}")
+            _notification_outbox(staged)[event_id] = {
+                "status": "sending", "message": message,
+                "metadata": {"symbol": symbol, "event": event, "candle_time": candle_time},
+                "created_at": alert_time,
+            }
+            if not save_bot_state(staged):
+                errors += 1
+                log(f"Spot exit alert blocked: {symbol} | pre-send state persistence failed; candle remains eligible")
+                continue
+            _commit_staged_state(state, staged)
+
+            delivered = send_telegram_message(message)
+            saved = _record_notification_result(state, event_id, delivered)
+            if not saved:
+                errors += 1
+                continue
+            if delivered:
+                events += 1
+                log(f"Spot exit alert delivered (execution unconfirmed): {symbol} | {event} | qty={quantity:.8f}")
+            else:
+                errors += 1
+                log(f"Spot exit alert delivery ambiguous: {symbol} | {event}; no automatic retry")
         except Exception as exc:
             errors += 1
             log(f"Spot exit monitor error: {symbol} | {exc}")
             if DEBUG_MODE:
                 traceback.print_exc()
 
-    if changed:
-        save_bot_state(state)
+    if changed and not save_bot_state(state):
+        errors += 1
+        log("Spot exit monitor: non-alert position update could not be persisted")
     return {"checked": checked, "events": events, "errors": errors}
+
 
 
 # =========================================================
