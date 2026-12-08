@@ -23,8 +23,9 @@ class SpotSignalIntegrationTests(unittest.TestCase):
         history = []
         with patch("main.prepare_signal_message", return_value="BUY TEST"), \
              patch("main.save_bot_state", return_value=True), \
+             patch("main.send_telegram_message", return_value=True), \
              patch("main.save_signal_history", return_value=True):
-            result = main.process_signal(self.make_buy(), state, history)
+            result = main.process_signal(make_buy_signal(), state, history)
         self.assertTrue(result["sent"])
         self.assertIn("ETHUSDT", state["spot_positions"])
         self.assertEqual(state["spot_positions"]["ETHUSDT"]["remaining_quantity"], 2.0)
@@ -35,10 +36,10 @@ class SpotSignalIntegrationTests(unittest.TestCase):
         state["spot_positions"]["ETHUSDT"] = build_open_spot_position(
             self.make_buy(), "2026-01-01T01:00:00+00:00"
         )
-        with patch("main.send_signal_to_telegram") as send:
+        with patch("main.prepare_signal_message") as prepare:
             result = main.process_signal(self.make_buy(), state, [])
         self.assertEqual(result["reason"], "POSITION_ALREADY_OPEN")
-        send.assert_not_called()
+        prepare.assert_not_called()
 
     def test_sell_without_open_buy_never_sends_short_alert(self):
         state = main.get_empty_state()
@@ -60,12 +61,12 @@ class SpotSignalIntegrationTests(unittest.TestCase):
 
         second = {**self.make_buy(), "symbol": "SOLUSDT", "position_quantity": 9.0,
                   "candle_time": "2026-01-01T01:00:00+00:00"}
-        with patch("main.send_signal_to_telegram") as send:
+        with patch("main.prepare_signal_message") as prepare:
             result = main.process_signal(second, state, history)
         self.assertEqual(result["reason"], "SPOT_AGGREGATE_EXPOSURE_CAP")
         self.assertAlmostEqual(result["open_notional_usdt"], 200.0)
         self.assertAlmostEqual(result["requested_notional_usdt"], 900.0)
-        send.assert_not_called()
+        prepare.assert_not_called()
 
     def test_sell_closes_only_an_existing_spot_buy(self):
         state = main.get_empty_state()
@@ -83,6 +84,17 @@ class SpotSignalIntegrationTests(unittest.TestCase):
         self.assertFalse(state["spot_positions"]["ETHUSDT"]["exit_alert_pending"]["execution_confirmed"])
         self.assertEqual(state["spot_position_events"][-1]["event"], "SELL_SIGNAL_ALERT_ONLY")
         self.assertFalse(state["spot_position_events"][-1]["execution_confirmed"])
+
+
+def make_buy_signal():
+    return {
+        "symbol": "ETHUSDT", "signal": "BUY", "score": 96,
+        "strength": "STRONG", "signal_mode": "TREND", "signal_timeframe": "1h",
+        "candle_time": "2026-01-01T00:00:00+00:00",
+        "price": 100.0, "entry": 100.0, "stop_loss": 95.0,
+        "tp1": 109.0, "tp2": 112.0, "position_quantity": 2.0,
+        "reasons": ["closed 1H setup"],
+    }
 
 
 class SpotExitMonitorIntegrationTests(unittest.TestCase):
@@ -154,7 +166,7 @@ class SpotExitMonitorIntegrationTests(unittest.TestCase):
         with patch("main.prepare_signal_message", return_value="BUY TEST"), \
              patch("main.save_bot_state", return_value=False) as save, \
              patch("main.send_telegram_message") as send:
-            result = main.process_signal(self.make_buy(), state, history)
+            result = main.process_signal(make_buy_signal(), state, history)
         self.assertEqual(result["reason"], "STATE_SAVE_FAILED_BEFORE_ALERT")
         save.assert_called_once()
         send.assert_not_called()
@@ -166,8 +178,8 @@ class SpotExitMonitorIntegrationTests(unittest.TestCase):
         with patch("main.prepare_signal_message", return_value="BUY TEST"), \
              patch("main.save_bot_state", return_value=True), \
              patch("main.send_telegram_message", return_value=False) as send:
-            result = main.process_signal(self.make_buy(), state, history)
-            repeat = main.process_signal(self.make_buy(), state, history)
+            result = main.process_signal(make_buy_signal(), state, history)
+            repeat = main.process_signal(make_buy_signal(), state, history)
         self.assertEqual(result["reason"], "ALERT_DELIVERY_UNKNOWN")
         self.assertEqual(repeat["reason"], "DUPLICATE")
         send.assert_called_once()
