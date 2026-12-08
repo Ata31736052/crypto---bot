@@ -27613,10 +27613,23 @@
     "candle_time": "2026-12-07 23:00:00+00:00",
     "outcome_status": "OPEN",
     "outcome_created_at": "2026-12-08T04:01:28.788685+03:30",
-    "horizons": {},
+    "horizons": {
+      "1h": {
+        "close": 3740.79,
+        "change_percent": -0.3811,
+        "mfe_percent": 0.2144,
+        "mae_percent": 0.392,
+        "tp1_reached": false,
+        "tp2_reached": false,
+        "sl_reached": false,
+        "window_start": "2026-12-08 00:00:00+00:00",
+        "window_end": "2026-12-08 01:00:00+00:00",
+        "observed_at": "2026-12-08T05:00:58.519148+03:30",
+        "engine_version": 57
+      }
+    },
     "first_event": null,
     "first_event_time": null,
-    "outcome_reason": null,
     "mfe_percent": 0.0,
     "mae_percent": 0.0,
     "reasons": [
@@ -27663,6 +27676,12 @@
         "SHORT_DATA": 0
       },
       "professional_filter": "PASSED"
-    }
+    },
+    "tp1_reached": false,
+    "tp2_reached": false,
+    "sl_reached": false,
+    "ambiguous_event": false,
+    "performance": {},
+    "outcome_engine_version": 57
   }
 ]
