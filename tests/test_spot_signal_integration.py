@@ -1,3 +1,4 @@
+import copy
 import unittest
 from unittest.mock import patch
 
@@ -199,6 +200,31 @@ class SpotExitMonitorIntegrationTests(unittest.TestCase):
              patch("main.save_bot_state", return_value=True):
             loaded = main.load_bot_state()
         self.assertEqual(loaded["notification_outbox"]["evt"]["status"], "delivery_unknown")
+
+    def test_post_send_state_save_failure_is_recovered_as_unknown(self):
+        state = main.get_empty_state()
+        history = []
+        durable_snapshots = []
+
+        def save_state(snapshot):
+            durable_snapshots.append(copy.deepcopy(snapshot))
+            return len(durable_snapshots) == 1
+
+        with patch("main.prepare_signal_message", return_value="BUY TEST"), \
+             patch("main.save_bot_state", side_effect=save_state), \
+             patch("main.send_telegram_message", return_value=True) as send:
+            result = main.process_signal(make_buy_signal(), state, history)
+
+        self.assertEqual(result["reason"], "STATE_SAVE_FAILED_AFTER_ALERT")
+        send.assert_called_once()
+        self.assertEqual(durable_snapshots[0]["notification_outbox"][next(iter(durable_snapshots[0]["notification_outbox"]))]["status"], "sending")
+        disk_state = durable_snapshots[0]
+        with patch("main.load_json_file", return_value=disk_state), \
+             patch("main.save_bot_state", return_value=True):
+            recovered = main.load_bot_state()
+        record = next(iter(recovered["notification_outbox"].values()))
+        self.assertEqual(record["status"], "delivery_unknown")
+        self.assertEqual(recovered["spot_positions"]["ETHUSDT"]["status"], "PENDING_ENTRY_ALERT")
 
 
 if __name__ == "__main__":
