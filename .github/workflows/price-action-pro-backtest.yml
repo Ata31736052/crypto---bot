@@ -1,0 +1,64 @@
+name: Price Action Pro 180D isolated backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Historical replay window (30-365 days)
+        required: true
+        default: "180"
+        type: string
+      max_symbols:
+        description: Maximum current Binance Spot USDT symbols (10-100)
+        required: true
+        default: "100"
+        type: string
+      fee_bps:
+        description: Fee in basis points per side
+        required: true
+        default: "10"
+        type: string
+      slippage_bps:
+        description: Slippage in basis points per side
+        required: true
+        default: "5"
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: price-action-pro-backtest-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PA_DAYS: ${{ inputs.days }}
+      PA_MAX_SYMBOLS: ${{ inputs.max_symbols }}
+      PA_FEE_BPS: ${{ inputs.fee_bps }}
+      PA_SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+      PA_INITIAL_CAPITAL: "1000"
+      PA_RISK_PCT: "1"
+      PA_MAX_NOTIONAL_PCT: "100"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install research dependencies
+        run: python -m pip install pandas requests
+      - name: Compile and unit-test isolated strategy
+        run: |
+          python -m compileall -q price_action_pro scripts/price_action_pro_backtest.py
+          python -m unittest discover -s tests -p "test_price_action_pro.py" -v
+      - name: Run isolated historical replay
+        run: python scripts/price_action_pro_backtest.py
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-action-pro-180d-results
+          path: price-action-results/
+          if-no-files-found: warn
+          retention-days: 30
