@@ -1,0 +1,27 @@
+name: Price Action Pro isolated tests
+
+on:
+  pull_request:
+    paths:
+      - "price_action_pro/**"
+      - "tests/test_price_action_pro.py"
+      - ".github/workflows/price-action-pro-tests.yml"
+  push:
+    branches:
+      - "experiment/price-action-pro-v1-20261210"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile
+        run: python -m compileall -q price_action_pro tests/test_price_action_pro.py
+      - name: Unit tests
+        run: python -m unittest discover -s tests -p "test_price_action_pro.py" -v
