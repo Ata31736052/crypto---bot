@@ -115,6 +115,37 @@ def _volume_ratio(data: list[dict[str, float]]) -> float:
     return data[-1]["volume"] / baseline if baseline > 0 else 0.0
 
 
+
+def _equal_liquidity_pool(swings: dict[str, list[tuple[int, float]]], bullish: bool, atr: float) -> bool:
+    pivots = swings["lows"] if bullish else swings["highs"]
+    values = [price for _, price in pivots[-6:]]
+    tolerance = atr * CONFIG["equal_level_tolerance_atr"]
+    return any(abs(values[i] - values[j]) <= tolerance
+               for i in range(len(values)) for j in range(i + 1, len(values)))
+
+
+def _order_block_reclaim(data: list[dict[str, float]], bullish: bool) -> bool:
+    """A simple last-opposing-candle zone reclaimed by the displacement close."""
+    lookback = CONFIG["order_block_lookback"]
+    for candle in reversed(data[-lookback-1:-1]):
+        if bullish and candle["close"] < candle["open"] and data[-1]["close"] > candle["high"]:
+            return True
+        if not bullish and candle["close"] > candle["open"] and data[-1]["close"] < candle["low"]:
+            return True
+    return False
+
+
+def _premium_discount_reclaim(bar: dict[str, float], swings: dict[str, list[tuple[int, float]]],
+                              bullish: bool) -> bool:
+    highs, lows = swings["highs"], swings["lows"]
+    if not highs or not lows:
+        return False
+    range_high = max(price for _, price in highs[-3:])
+    range_low = min(price for _, price in lows[-3:])
+    midpoint = (range_high + range_low) / 2.0
+    # The sweep probes the correct half of the dealing range, then closes back through EQ.
+    return (bar["low"] < midpoint < bar["close"]) if bullish else (bar["high"] > midpoint > bar["close"])
+
 def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, list[tuple[int, float]]],
                    atr: float, context: tuple[str, str]) -> dict[str, Any] | None:
     if atr <= 0:
@@ -145,11 +176,17 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
     volume_ok = volume_ratio >= CONFIG["minimum_volume_ratio"]
     aligned = sum(1 for bias in context if bias == ("BULL" if bullish else "BEAR"))
 
+    equal_pool = _equal_liquidity_pool(swings, bullish, atr)
+    order_block = _order_block_reclaim(data, bullish)
+    premium_discount = _premium_discount_reclaim(bar, swings, bullish)
     evidence = {
         "liquidity_sweep": sweep,
+        "equal_high_low_liquidity_pool": equal_pool,
         "structure_break": structure_break,
         "displacement": displacement,
         "fair_value_gap": fvg,
+        "order_block_reclaim": order_block,
+        "premium_discount_reclaim": premium_discount,
         "reversal_candle": candle,
         "volume_expansion": volume_ok,
         "higher_timeframe_alignment": aligned,
@@ -165,6 +202,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
     score += int(fvg and CONFIG["allow_fvg_bonus"])
     score += int(candle and CONFIG["allow_candle_pattern_bonus"])
     score += int(volume_ok and CONFIG["allow_volume_bonus"])
+    score += int(equal_pool) + int(order_block) + int(premium_discount)
     score += min(aligned, 2) if CONFIG["htf_alignment_is_bonus"] else 0
     if score < CONFIG["minimum_score"]:
         return None
