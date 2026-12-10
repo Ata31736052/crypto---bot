@@ -1,6 +1,14 @@
 name: Price Action Pro 180D isolated backtest
 
 on:
+  push:
+    branches:
+      - "experiment/price-action-pro-v1-20261210"
+    paths:
+      - "scripts/price_action_pro_backtest.py"
+      - "price_action_pro/**"
+      - "tests/test_price_action_pro.py"
+      - ".github/workflows/price-action-pro-backtest.yml"
   workflow_dispatch:
     inputs:
       days:
