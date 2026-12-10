@@ -29,3 +29,22 @@ The design draws on established price-action concepts discussed in Al Brooks' *R
 - Compare against current main and prior Bottom Hunter prototype on the same data. Do not merge based on unit tests or candidate counts alone.
 
 The initial prototype's earlier 180-day result was materially negative; this v1 is a new hypothesis, not a fix proven to improve it.
+
+
+## Sequential historical replay (separate workflow)
+`scripts/price_action_pro_backtest.py` is an independent replay and does not import production `main.py`. It selects the current top 100 eligible Binance Spot USDT pairs above $5m 24h quote volume, excludes BTC from trading, and records the exact universe snapshot. It downloads 260 warm-up days plus the requested replay period, uses only closed 1H candles, and derives 4H/1D context from completed resampled candles.
+
+### Entry sequence
+- Find a confirmed external swing liquidity sweep and close back inside.
+- Require a later close through the opposing swing that existed before the sweep (CHoCH/BOS).
+- Require ATR displacement on that later structure-break candle.
+- Wait for a subsequent pullback into the displacement FVG / last opposing-candle zone.
+- Require a directional reclaim candle and relative volume >= 1.20x.
+- Enter at the next 1H candle OPEN, not at the signal close.
+- Use the sweep extreme plus 0.15 ATR for structural invalidation; risk 1% equity, max notional 100%, TP1 1.8R on half, move remaining stop to breakeven, TP2 2.4R. A confirmed bearish setup exits Spot inventory at the next candle open; it never opens a short.
+- If stop and target are both touched within one candle, stop is assumed first.
+
+The replay uses a single concurrent Spot position and shared 1,000 USDT equity, chronologically sorted signals. It applies 10 bps fee and 5 bps slippage per side by default. Results include summary.json, trades.csv, errors.json and universe_snapshot.json.
+
+### Important research limitations
+This is a current-universe historical replay, so survivorship bias remains and is disclosed. It is not a historical point-in-time universe. The first run is a screening benchmark, not proof of edge. Review trade count, profit factor, net P&L, drawdown, costs, sell-exit frequency, and per-regime performance before any integration. A separate walk-forward test and point-in-time universe audit are required before merge/live use.
