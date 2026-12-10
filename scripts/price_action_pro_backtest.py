@@ -139,7 +139,7 @@ def setup_at(d,i,bias4,bias1d):
                 body=abs(float(b.close-b.open))
                 loc=(float(b.close-b.low)/span) if span>0 else .5
                 broke=float(b.close)>choch_level if bullish else float(b.close)<choch_level
-                displaced=body>=atr_at(d,k)*1.2 and (loc>=.70 if bullish else loc<=.30)
+                displaced=body>=atr_at(d,k)*1.2 and (float(b.close)>float(b.open) and loc>=.70 if bullish else float(b.close)<float(b.open) and loc<=.30)
                 if broke and displaced:
                     confirm_i=k; break
             if confirm_i is None or i<=confirm_i: continue
