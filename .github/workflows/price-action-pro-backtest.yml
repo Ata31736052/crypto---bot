@@ -34,8 +34,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: price-action-pro-backtest-${{ github.run_id }}
-  cancel-in-progress: false
+  group: price-action-pro-backtest-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   replay:
     runs-on: ubuntu-latest
