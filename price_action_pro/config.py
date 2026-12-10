@@ -14,6 +14,8 @@ CONFIG = {
     "minimum_close_location": 0.70,
     "fvg_min_atr_fraction": 0.05,
     "zone_lookback": 30,
+    "order_block_lookback": 30,
+    "equal_level_tolerance_atr": 0.15,
     "minimum_score": 7,
     "minimum_volume_ratio": 1.20,
     "volume_lookback": 20,
