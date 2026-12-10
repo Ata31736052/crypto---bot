@@ -30,10 +30,12 @@ class PriceActionProTests(unittest.TestCase):
         data[1]["close"] = float("nan")
         self.assertEqual(validate_bars(data), [])
 
-    def test_confirmed_pivot_is_detected(self):
+    def test_confirmed_pivot_waits_for_both_right_bars(self):
         data = bars_from([10, 11, 12, 15, 12, 11, 10, 11, 12])
-        swings = confirmed_swings(data, left=2, right=2)
-        self.assertIn((3, data[3]["high"]), swings["highs"])
+        before_confirmation = confirmed_swings(data[:5], left=2, right=2)
+        after_confirmation = confirmed_swings(data[:6], left=2, right=2)
+        self.assertNotIn((3, data[3]["high"]), before_confirmation["highs"])
+        self.assertIn((3, data[3]["high"]), after_confirmation["highs"])
 
     def test_flat_series_has_no_trade(self):
         data = bars_from([100.0] * 100)
