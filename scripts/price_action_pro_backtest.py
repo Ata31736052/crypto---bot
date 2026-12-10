@@ -78,7 +78,8 @@ def pivots_before(d, i):
     # Only return pivots whose two right-side candles are already closed by i.
     highs=[]; lows=[]
     end=i-PIVOT_R
-    for p in range(PIVOT_L,end):
+    start=max(PIVOT_L,end-60)
+    for p in range(start,end):
         w=d.iloc[p-PIVOT_L:p+PIVOT_R+1]
         h=float(d.high.iloc[p]); l=float(d.low.iloc[p])
         if h==float(w.high.max()) and int((w.high==h).sum())==1: highs.append((p,h))
@@ -178,36 +179,45 @@ def setup_at(d,i,bias4,bias1d):
             return {"side":side,"stop":stop,"score":score,"sweep_index":sweep_i,"choch_index":confirm_i,"volume_ratio":vr,"bias4":bias4,"bias1d":bias1d,"fvg":fvg_ok,"order_block":bool(opposing_candles)}
     return None
 
-def simulate_trade(symbol,side,entry,stop,after,df,qty,entry_fee_rate):
-    risk=entry-stop if side=="BUY" else stop-entry
-    t1=entry+(1 if side=="BUY" else -1)*risk*TP1_R
-    t2=entry+(1 if side=="BUY" else -1)*risk*TP2_R
-    remaining=qty; realized=0.0; fees=entry*qty*entry_fee_rate
-    tp1=False; exit_reason="END"; exit_price=float(df.close.iloc[-1])
+def simulate_trade(symbol,entry,stop,after,df,sell_signal_indices,qty):
+    """Long-only Spot trade; bearish PA signal closes inventory, never opens a short."""
+    risk=entry-stop
+    t1=entry+risk*TP1_R; t2=entry+risk*TP2_R
+    remaining=qty; realized=0.0; fees=entry*qty*FEE
+    tp1=False; exit_reason="END"; exit_price=float(df.close.iloc[-1]); exit_index=len(df)-1
     for k in range(after,len(df)):
         b=df.iloc[k]; lo=float(b.low); hi=float(b.high)
-        stop_hit=(lo<=stop) if side=="BUY" else (hi>=stop)
-        tp1_hit=(hi>=t1) if side=="BUY" else (lo<=t1)
-        tp2_hit=(hi>=t2) if side=="BUY" else (lo<=t2)
-        # Conservative intrabar ordering: if stop and target both touched, stop first.
+        if k in sell_signal_indices and k+1<len(df):
+            px=float(df.open.iloc[k+1])*(1-SLIP)
+            realized+=(px-entry)*remaining
+            fees+=px*remaining*FEE; remaining=0
+            exit_reason="PRICE_ACTION_SELL"; exit_price=px; exit_index=k+1
+            break
+        stop_hit=lo<=stop
+        tp1_hit=hi>=t1
+        tp2_hit=hi>=t2
         if stop_hit:
-            px=stop*(1-SLIP if side=="BUY" else 1+SLIP)
-            realized+=(px-entry)*remaining*(1 if side=="BUY" else -1)
-            fees+=px*remaining*FEE; remaining=0; exit_reason="STOP"; exit_price=px; break
+            px=stop*(1-SLIP)
+            realized+=(px-entry)*remaining
+            fees+=px*remaining*FEE; remaining=0
+            exit_reason="STOP"; exit_price=px; exit_index=k
+            break
         if not tp1 and tp1_hit:
-            part=qty*.5; px=t1*(1-SLIP if side=="BUY" else 1+SLIP)
-            realized+=(px-entry)*part*(1 if side=="BUY" else -1)
+            part=qty*.5; px=t1*(1-SLIP)
+            realized+=(px-entry)*part
             fees+=px*part*FEE; remaining-=part; tp1=True
-            stop=entry # move remaining position to breakeven after TP1
+            stop=entry
         if tp1 and tp2_hit and remaining>0:
-            px=t2*(1-SLIP if side=="BUY" else 1+SLIP)
-            realized+=(px-entry)*remaining*(1 if side=="BUY" else -1)
-            fees+=px*remaining*FEE; remaining=0; exit_reason="TP2"; exit_price=px; break
+            px=t2*(1-SLIP)
+            realized+=(px-entry)*remaining
+            fees+=px*remaining*FEE; remaining=0
+            exit_reason="TP2"; exit_price=px; exit_index=k
+            break
     if remaining>0:
-        px=exit_price*(1-SLIP if side=="BUY" else 1+SLIP)
-        realized+=(px-entry)*remaining*(1 if side=="BUY" else -1)
+        px=exit_price*(1-SLIP)
+        realized+=(px-entry)*remaining
         fees+=px*remaining*FEE
-    return realized-fees,fees,exit_reason,tp1
+    return realized-fees,fees,exit_reason,tp1,exit_index
 
 def main():
     end=datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)
@@ -216,44 +226,58 @@ def main():
     symbols,tickers=universe()
     (OUT/"universe_snapshot.json").write_text(json.dumps({"captured_at":end.isoformat(),"symbols":symbols,"selection":"current top quote-volume USDT Spot universe; BTC excluded; survivorship bias applies"},indent=2))
     print(f"UNIVERSE symbols={len(symbols)} window={DAYS}d start={start.isoformat()} end={end.isoformat()}",flush=True)
-    portfolio=INITIAL; peak=INITIAL; max_dd=0.0; trades=[]; errors=[]
-    cutoff=end-timedelta(days=DAYS)
+    datasets={}; events=[]; errors=[]; sell_alerts={}
+    cutoff=pd.Timestamp(end-timedelta(days=DAYS))
     for n,symbol in enumerate(symbols,1):
         try:
             d=fetch_1h(symbol,start_ms,end_ms)
-            if len(d)<DAYS*24+200: errors.append({"symbol":symbol,"error":"insufficient_history","bars":len(d)}); continue
+            if len(d)<DAYS*24+200:
+                errors.append({"symbol":symbol,"error":"insufficient_history","bars":len(d)}); continue
             h4=resample_context(d,"4h"); d1=resample_context(d,"1D")
-            first=int(d.open_time.searchsorted(pd.Timestamp(cutoff)))
-            # Replay sequentially, only using data available at each closed 1H bar.
-            i=max(first,80)
-            while i<len(d)-1:
+            first=int(d.open_time.searchsorted(cutoff))
+            sells=set(); seen=set()
+            for i in range(max(first,80),len(d)-1):
                 ts=d.open_time.iloc[i]
                 ix4=int(h4.open_time.searchsorted(ts,side="left"))-1
                 ix1=int(d1.open_time.searchsorted(ts,side="left"))-1
                 b4=market_bias(h4,ix4) if ix4>=80 else "NEUTRAL"
                 b1=market_bias(d1,ix1) if ix1>=80 else "NEUTRAL"
                 setup=setup_at(d,i,b4,b1)
-                if not setup: i+=1; continue
-                entry=float(d.open.iloc[i+1])*(1+SLIP if setup["side"]=="BUY" else 1-SLIP)
-                stop=setup["stop"]
-                risk=abs(entry-stop)
-                if risk<=0: i+=1; continue
-                equity=max(0.0,portfolio)
-                risk_cash=equity*RISK
-                qty=min(risk_cash/risk,equity*MAX_NOTIONAL/entry)
-                if qty<=0: i+=1; continue
-                pnl,fees,reason,tp1=simulate_trade(symbol,setup["side"],entry,stop,i+1,d,qty,FEE)
-                portfolio+=pnl; peak=max(peak,portfolio); max_dd=max(max_dd,(peak-portfolio)/peak if peak else 0)
-                trades.append({"symbol":symbol,"side":setup["side"],"signal_time":ts.isoformat(),"entry_time":d.open_time.iloc[i+1].isoformat(),"entry":entry,"stop":stop,"qty":qty,"score":setup["score"],"volume_ratio":setup["volume_ratio"],"bias4h":setup["bias4"],"bias1d":setup["bias1d"],"sweep_time":d.open_time.iloc[setup["sweep_index"]].isoformat(),"choch_time":d.open_time.iloc[setup["choch_index"]].isoformat(),"pnl_net":pnl,"fees":fees,"exit_reason":reason,"tp1_hit":tp1,"equity_after":portfolio})
-                i+=1
-                while i<len(d)-1 and d.open_time.iloc[i] <= pd.Timestamp(trades[-1]["entry_time"]): i+=1
-            print(f"[{n}/{len(symbols)}] {symbol}: bars={len(d)} trades={sum(1 for t in trades if t['symbol']==symbol)} equity={portfolio:.2f}",flush=True)
+                if not setup: continue
+                key=(setup["side"],setup["sweep_index"],setup["choch_index"])
+                if key in seen: continue
+                seen.add(key)
+                events.append({"symbol":symbol,"index":i,"time":ts,"side":setup["side"],"setup":setup})
+                if setup["side"]=="SELL": sells.add(i)
+            datasets[symbol]=d; sell_alerts[symbol]=sells
+            print(f"[{n}/{len(symbols)}] {symbol}: bars={len(d)} candidates={sum(1 for e in events if e['symbol']==symbol)}",flush=True)
         except Exception as e:
             errors.append({"symbol":symbol,"error":str(e)})
             print(f"[{n}/{len(symbols)}] {symbol}: ERROR {e}",flush=True)
+
+    # Shared Spot portfolio, one position at a time; all symbols are chronological.
+    events.sort(key=lambda e:(e["time"],e["symbol"]))
+    portfolio=INITIAL; peak=INITIAL; max_dd=0.0; trades=[]; busy_until=None
+    for event in events:
+        if event["side"]!="BUY": continue
+        if busy_until is not None and event["time"]<=busy_until: continue
+        symbol=event["symbol"]; d=datasets[symbol]; i=event["index"]
+        if i+1>=len(d): continue
+        entry=float(d.open.iloc[i+1])*(1+SLIP)
+        stop=float(event["setup"]["stop"]); risk=entry-stop
+        if risk<=0: continue
+        equity=max(0.0,portfolio)
+        qty=min((equity*RISK)/risk,(equity*MAX_NOTIONAL)/entry)
+        if qty<=0: continue
+        pnl,fees,reason,tp1,exit_index=simulate_trade(symbol,entry,stop,i+1,d,sell_alerts.get(symbol,set()),qty)
+        portfolio+=pnl; peak=max(peak,portfolio)
+        max_dd=max(max_dd,(peak-portfolio)/peak if peak else 0)
+        exit_time=d.open_time.iloc[exit_index]; busy_until=exit_time
+        setup=event["setup"]
+        trades.append({"symbol":symbol,"side":"BUY","signal_time":event["time"].isoformat(),"entry_time":d.open_time.iloc[i+1].isoformat(),"exit_time":exit_time.isoformat(),"entry":entry,"stop":stop,"qty":qty,"score":setup["score"],"volume_ratio":setup["volume_ratio"],"bias4h":setup["bias4"],"bias1d":setup["bias1d"],"sweep_time":d.open_time.iloc[setup["sweep_index"]].isoformat(),"choch_time":d.open_time.iloc[setup["choch_index"]].isoformat(),"pnl_net":pnl,"fees":fees,"exit_reason":reason,"tp1_hit":tp1,"equity_after":portfolio})
     wins=[t for t in trades if t["pnl_net"]>0]; losses=[t for t in trades if t["pnl_net"]<=0]
     gross_win=sum(t["pnl_net"] for t in wins); gross_loss=abs(sum(t["pnl_net"] for t in losses))
-    summary={"strategy":"Price Action Pro sequential sweep-CHoCH-displacement-pullback","days":DAYS,"symbols_requested":len(symbols),"symbols_with_history":len(set(t["symbol"] for t in trades)),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"universe_selection":"current top-volume USDT Spot symbols, BTC excluded; survivorship bias","errors":errors,"caveat":"Research-only. Current-universe historical replay has survivorship bias; results are not live performance."}
+    summary={"strategy":"Spot long-only sequential sweep-CHoCH-displacement-pullback; bearish PA used only as inventory exit","days":DAYS,"symbols_requested":len(symbols),"symbols_with_history":len(datasets),"buy_candidates":sum(1 for e in events if e["side"]=="BUY"),"sell_exit_candidates":sum(1 for e in events if e["side"]=="SELL"),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"price_action_sell_exit_count":sum(t["exit_reason"]=="PRICE_ACTION_SELL" for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"portfolio_model":"single concurrent Spot position; shared equity; events chronologically sorted","universe_selection":"current top-volume USDT Spot symbols, BTC excluded; survivorship bias","errors":errors,"caveat":"Research-only. Current-universe historical replay has survivorship bias; no short selling; no live performance claim."}
     (OUT/"summary.json").write_text(json.dumps(summary,indent=2))
     pd.DataFrame(trades).to_csv(OUT/"trades.csv",index=False)
     (OUT/"errors.json").write_text(json.dumps(errors,indent=2))
