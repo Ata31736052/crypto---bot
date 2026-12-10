@@ -11,11 +11,11 @@ The design draws on established price-action concepts discussed in Al Brooks' *R
 3. **BOS / CHoCH proxy:** the signal candle must close beyond the latest confirmed opposing swing. This avoids treating a wick-only break as structure change.
 4. **Displacement:** real body must be at least 1.20 ATR and close near the directional extreme.
 5. **Fair Value Gap:** three-candle imbalance is measured and used as a quality bonus, not a standalone entry.
-6. **Candle behavior:** strong close or rejection wick can add evidence; candle names alone never trigger a trade.
-7. **Volume/effort:** latest volume is compared with the median of the previous 20 closed bars. Volume is corroboration, not a direction predictor.
-8. **Location / invalidation:** stop is beyond the sweep extreme plus 0.15 ATR. Entries with stop distance outside 0.20–6.00% or less than 1.80R room to the nearest confirmed opposing swing are rejected.
-9. **Multi-timeframe context:** 4H and Daily structure contribute up to two points. They are context bonuses, not mandatory trend gates for a reversal. No 30M confirmation is imposed.
-10. **Quality:** hard requirements are sweep + structure break + displacement; minimum composite score is 7. TP1=1.8R and TP2=2.4R.
+6. **Order block:** the last opposing candle in the recent lookback is treated as a candidate zone; reclaim by the displacement close adds evidence, not an automatic entry.\n7. **Equal highs/lows:** nearby confirmed swing levels within 0.15 ATR identify clustered liquidity; a sweep of that pool adds evidence.\n8. **Premium/discount:** the sweep must probe the appropriate half of the recent confirmed dealing range and reclaim its midpoint to earn a location bonus.\n9. **Candle behavior:** strong close or rejection wick can add evidence; candle names alone never trigger a trade.
+10. **Volume/effort:** latest volume is compared with the median of the previous 20 closed bars. Volume is corroboration, not a direction predictor.
+11. **Location / invalidation:** stop is beyond the sweep extreme plus 0.15 ATR. Entries with stop distance outside 0.20–6.00% or less than 1.80R room to the nearest confirmed opposing swing are rejected.
+12. **Multi-timeframe context:** 4H and Daily structure contribute up to two points. They are context bonuses, not mandatory trend gates for a reversal. No 30M confirmation is imposed.
+13. **Quality:** hard requirements are sweep + structure break + displacement; minimum composite score is 7. TP1=1.8R and TP2=2.4R.
 
 ## Scanner constraints reserved for integration
 1H decisions; 4H + 1D context; max 100 Binance Spot USDT pairs; $5M minimum 24h quote volume; BTC context-only; 1% equity risk; max notional 100% of equity; initial research capital 1,000 USDT. These are configuration targets only until a separate backtest and integration review.
