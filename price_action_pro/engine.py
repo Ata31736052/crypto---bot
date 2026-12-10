@@ -148,99 +148,148 @@ def _premium_discount_reclaim(bar: dict[str, float], swings: dict[str, list[tupl
 
 def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, list[tuple[int, float]]],
                    atr: float, context: tuple[str, str]) -> dict[str, Any] | None:
-    if atr <= 0:
+    """Evaluate the full sequence: sweep -> later CHoCH/displacement -> later pullback."""
+    if atr <= 0 or len(data) < CONFIG["minimum_bars"]:
         return None
-    bar = data[-1]
-    highs, lows = swings["highs"], swings["lows"]
-    if not highs or not lows:
-        return None
-
     bullish = side == "BUY"
-    # Sweep must take a previously confirmed liquidity level and close back inside.
-    sweep_level = min(x[1] for x in lows[-3:]) if bullish else max(x[1] for x in highs[-3:])
-    sweep = (bar["low"] < sweep_level and bar["close"] > sweep_level) if bullish else (bar["high"] > sweep_level and bar["close"] < sweep_level)
-    last_high, last_low = highs[-1][1], lows[-1][1]
-    structure_break = bar["close"] > last_high if bullish else bar["close"] < last_low
-
-    span = bar["high"] - bar["low"]
-    body = abs(bar["close"] - bar["open"])
-    close_location = (bar["close"] - bar["low"]) / span if span > 0 else 0.5
-    displacement = body >= atr * CONFIG["displacement_atr_multiple"] and (
-        close_location >= 0.70 if bullish else close_location <= 0.30
-    )
-    bull_fvg, bear_fvg = _fvg(data, atr)
-    fvg = bull_fvg if bullish else bear_fvg
-    bull_candle, bear_candle = _candle_evidence(bar)
-    candle = bull_candle if bullish else bear_candle
-    volume_ratio = _volume_ratio(data)
-    volume_ok = volume_ratio >= CONFIG["minimum_volume_ratio"]
-    aligned = sum(1 for bias in context if bias == ("BULL" if bullish else "BEAR"))
-
-    equal_pool = _equal_liquidity_pool(swings, bullish, atr)
-    order_block = _order_block_reclaim(data, bullish)
-    premium_discount = _premium_discount_reclaim(bar, swings, bullish)
-    evidence = {
-        "liquidity_sweep": sweep,
-        "equal_high_low_liquidity_pool": equal_pool,
-        "structure_break": structure_break,
-        "displacement": displacement,
-        "fair_value_gap": fvg,
-        "order_block_reclaim": order_block,
-        "premium_discount_reclaim": premium_discount,
-        "reversal_candle": candle,
-        "volume_expansion": volume_ok,
-        "higher_timeframe_alignment": aligned,
-    }
-    if CONFIG["require_liquidity_sweep"] and not sweep:
-        return None
-    if CONFIG["require_structure_break"] and not structure_break:
-        return None
-    if CONFIG["require_displacement"] and not displacement:
+    current_i = len(data) - 1
+    bar = data[current_i]
+    highs, lows = swings["highs"], swings["lows"]
+    if len(highs) < 2 or len(lows) < 2:
         return None
 
-    score = 2 * int(sweep) + 2 * int(structure_break) + int(displacement)
-    score += int(fvg and CONFIG["allow_fvg_bonus"])
-    score += int(candle and CONFIG["allow_candle_pattern_bonus"])
-    score += int(volume_ok and CONFIG["allow_volume_bonus"])
-    score += int(equal_pool) + int(order_block) + int(premium_discount)
-    score += min(aligned, 2) if CONFIG["htf_alignment_is_bonus"] else 0
-    if score < CONFIG["minimum_score"]:
-        return None
+    selected = None
+    first_sweep = max(20, current_i - CONFIG["sweep_lookback"] - 1)
+    # Search most recent sweep first, but only use pivots confirmed before that sweep.
+    for sweep_i in range(current_i - 2, first_sweep - 1, -1):
+        prefix = data[:sweep_i + 1]
+        sh, sl = confirmed_swings(prefix, CONFIG["pivot_left"], CONFIG["pivot_right"])
+        pool = sl[-3:] if bullish else sh[-3:]
+        if not pool:
+            continue
+        level = min(x[1] for x in pool) if bullish else max(x[1] for x in pool)
+        sweep_bar = data[sweep_i]
+        swept = (sweep_bar["low"] < level and sweep_bar["close"] > level) if bullish else (
+            sweep_bar["high"] > level and sweep_bar["close"] < level
+        )
+        if not swept:
+            continue
 
-    stop = bar["low"] - atr * CONFIG["stop_atr_buffer"] if bullish else bar["high"] + atr * CONFIG["stop_atr_buffer"]
-    entry = bar["close"]
-    risk = entry - stop if bullish else stop - entry
-    if risk <= 0:
-        return None
-    stop_pct = risk / entry * 100.0
-    if not CONFIG["minimum_stop_pct"] <= stop_pct <= CONFIG["maximum_stop_pct"]:
-        return None
+        opposing = [x for x in (sh if bullish else sl) if x[0] < sweep_i]
+        if not opposing:
+            continue
+        choch_level = opposing[-1][1]
+        confirm_i = None
+        for k in range(sweep_i + 1, current_i):
+            candle = data[k]
+            atr_k = _atr(data[:k + 1], CONFIG["atr_period"])
+            span_k = candle["high"] - candle["low"]
+            body_k = abs(candle["close"] - candle["open"])
+            close_loc = (candle["close"] - candle["low"]) / span_k if span_k > 0 else 0.5
+            directional = candle["close"] > candle["open"] if bullish else candle["close"] < candle["open"]
+            structure = candle["close"] > choch_level if bullish else candle["close"] < choch_level
+            displacement = directional and body_k >= atr_k * CONFIG["displacement_atr_multiple"] and (
+                close_loc >= 0.70 if bullish else close_loc <= 0.30
+            )
+            if structure and displacement:
+                confirm_i = k
+                break
+        if confirm_i is None:
+            continue
 
-    obstacles = [p for _, p in (highs if bullish else lows)]
-    opposing = min((p for p in obstacles if p > entry), default=None) if bullish else max((p for p in obstacles if p < entry), default=None)
-    if opposing is not None:
-        room_r = (opposing - entry) / risk if bullish else (entry - opposing) / risk
-        if room_r < CONFIG["minimum_room_to_obstacle_r"]:
-            return None
+        confirm = data[confirm_i]
+        two_back = data[confirm_i - 2] if confirm_i >= 2 else None
+        fvg_low = fvg_high = 0.0
+        fvg = False
+        if two_back:
+            if bullish:
+                fvg_low, fvg_high = two_back["high"], confirm["low"]
+            else:
+                fvg_low, fvg_high = confirm["high"], two_back["low"]
+            fvg = fvg_high > fvg_low and (fvg_high - fvg_low) >= atr * CONFIG["fvg_min_atr_fraction"]
 
-    sign = 1.0 if bullish else -1.0
-    return {
-        "symbol": "",
-        "side": side,
-        "timeframe": CONFIG["decision_timeframe"],
-        "signal_close": entry,
-        "stop_loss": stop,
-        "take_profit_1": entry + sign * risk * CONFIG["tp1_r"],
-        "take_profit_2": entry + sign * risk * CONFIG["tp2_r"],
-        "risk_pct": stop_pct,
-        "score": score,
-        "evidence": evidence,
-        "volume_ratio": round(volume_ratio, 3),
-        "htf_bias": {"4h": context[0], "1d": context[1]},
-        "setup": "LIQUIDITY_SWEEP_CHOCH_DISPLACEMENT",
-        "warning": "Research candidate only; not a guaranteed reversal or profitable trade.",
-    }
+        opposing_candles = [
+            data[j] for j in range(max(sweep_i + 1, confirm_i - CONFIG["order_block_lookback"]), confirm_i)
+            if (data[j]["close"] < data[j]["open"] if bullish else data[j]["close"] > data[j]["open"])
+        ]
+        order_block = bool(opposing_candles)
+        if bullish:
+            ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
+            zone_low, zone_high = (min(fvg_low, ob_low), max(fvg_high, ob_high)) if fvg or order_block else (0.0, 0.0)
+            touched = bool(fvg or order_block) and bar["low"] <= zone_high and bar["high"] >= zone_low
+            reclaimed = bar["close"] > bar["open"] and bar["close"] > (zone_low + zone_high) / 2 if touched else False
+            stop = sweep_bar["low"] - _atr(prefix, CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
+            midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
+            location_ok = bar["close"] <= midpoint
+            htf_direction = "BULL"
+        else:
+            ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
+            zone_low, zone_high = (min(fvg_low, ob_low), max(fvg_high, ob_high)) if fvg or order_block else (0.0, 0.0)
+            touched = bool(fvg or order_block) and bar["high"] >= zone_low and bar["low"] <= zone_high
+            reclaimed = bar["close"] < bar["open"] and bar["close"] < (zone_low + zone_high) / 2 if touched else False
+            stop = sweep_bar["high"] + _atr(prefix, CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
+            midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
+            location_ok = bar["close"] >= midpoint
+            htf_direction = "BEAR"
 
+        volume_ratio = _volume_ratio(data)
+        volume_ok = volume_ratio >= CONFIG["minimum_volume_ratio"]
+        aligned = sum(1 for bias in context if bias == htf_direction)
+        equal_pool = _equal_liquidity_pool(swings, bullish, atr)
+        bull_candle, bear_candle = _candle_evidence(bar)
+        candle = bull_candle if bullish else bear_candle
+        evidence = {
+            "liquidity_sweep": True,
+            "equal_high_low_liquidity_pool": equal_pool,
+            "structure_break_after_sweep": True,
+            "directional_displacement": True,
+            "fair_value_gap": fvg,
+            "order_block": order_block,
+            "pullback_reclaim": bool(touched and reclaimed),
+            "premium_discount_location": location_ok,
+            "reversal_candle": candle,
+            "volume_expansion": volume_ok,
+            "higher_timeframe_alignment": aligned,
+        }
+        if not touched or not reclaimed or not location_ok or not volume_ok:
+            continue
+
+        score = 2 + 2 + 1 + int(fvg) + int(order_block) + int(equal_pool)
+        score += int(candle and CONFIG["allow_candle_pattern_bonus"])
+        score += int(volume_ok and CONFIG["allow_volume_bonus"])
+        score += min(aligned, 2) if CONFIG["htf_alignment_is_bonus"] else 0
+        if score < CONFIG["minimum_score"]:
+            continue
+
+        entry = bar["close"]
+        risk = entry - stop if bullish else stop - entry
+        if risk <= 0:
+            continue
+        stop_pct = risk / entry * 100.0
+        if not CONFIG["minimum_stop_pct"] <= stop_pct <= CONFIG["maximum_stop_pct"]:
+            continue
+        obstacles = [p for _, p in (highs if bullish else lows)]
+        opposing_obstacle = min((p for p in obstacles if p > entry), default=None) if bullish else max(
+            (p for p in obstacles if p < entry), default=None
+        )
+        if opposing_obstacle is not None:
+            room_r = (opposing_obstacle - entry) / risk if bullish else (entry - opposing_obstacle) / risk
+            if room_r < CONFIG["minimum_room_to_obstacle_r"]:
+                continue
+        selected = {
+            "symbol": "", "side": side, "timeframe": CONFIG["decision_timeframe"],
+            "signal_close": entry, "stop_loss": stop,
+            "take_profit_1": entry + (1.0 if bullish else -1.0) * risk * CONFIG["tp1_r"],
+            "take_profit_2": entry + (1.0 if bullish else -1.0) * risk * CONFIG["tp2_r"],
+            "risk_pct": stop_pct, "score": score, "evidence": evidence,
+            "volume_ratio": round(volume_ratio, 3),
+            "htf_bias": {"4h": context[0], "1d": context[1]},
+            "setup": "SWEEP_THEN_CHOCH_DISPLACEMENT_THEN_PULLBACK",
+            "sweep_index": sweep_i, "choch_index": confirm_i,
+            "warning": "Research candidate only; not a guaranteed reversal or profitable trade.",
+        }
+        break
+    return selected
 
 def analyze(symbol: str, candles_1h: Iterable[dict[str, Any]],
             candles_4h: Iterable[dict[str, Any]] = (),
