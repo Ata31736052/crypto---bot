@@ -8,10 +8,10 @@ import requests
 import pandas as pd
 
 BASE=os.getenv("BINANCE_DATA_URL","https://data-api.binance.vision")
-DAYS=max(30,min(365,int(os.getenv("PA_DAYS","180"))))
-MAX_SYMBOLS=max(10,min(100,int(os.getenv("PA_MAX_SYMBOLS","100"))))
-FEE=float(os.getenv("PA_FEE_BPS","10"))/10000
-SLIP=float(os.getenv("PA_SLIPPAGE_BPS","5"))/10000
+DAYS=max(30,min(365,int(os.getenv("PA_DAYS") or "180")))
+MAX_SYMBOLS=max(10,min(100,int(os.getenv("PA_MAX_SYMBOLS") or "100")))
+FEE=float(os.getenv("PA_FEE_BPS") or "10")/10000
+SLIP=float(os.getenv("PA_SLIPPAGE_BPS") or "5")/10000
 INITIAL=float(os.getenv("PA_INITIAL_CAPITAL","1000"))
 RISK=float(os.getenv("PA_RISK_PCT","1"))/100
 MAX_NOTIONAL=float(os.getenv("PA_MAX_NOTIONAL_PCT","100"))/100
