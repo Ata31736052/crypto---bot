@@ -1,6 +1,9 @@
 name: Price Action Pro 180D isolated backtest
 
 on:
+  push:
+    branches:
+      - experiment/price-action-pro-v1-20261210
   workflow_dispatch:
     inputs:
       days:
@@ -33,8 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
-      PA_DAYS: ${{ inputs.days }}
-      PA_MAX_SYMBOLS: ${{ inputs.max_symbols }}
+      PA_DAYS: ${{ github.event_name == 'push' && '180' || inputs.days || '180' }}
+      PA_MAX_SYMBOLS: ${{ github.event_name == 'push' && '10' || inputs.max_symbols || '100' }}
       PA_FEE_BPS: ${{ inputs.fee_bps }}
       PA_SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
       PA_INITIAL_CAPITAL: "1000"
@@ -47,7 +50,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install research dependencies
-        run: python -m pip install pandas requests
+        run: python -m pip install numpy pandas requests
       - name: Compile and unit-test isolated strategy
         run: |
           python -m compileall -q price_action_pro scripts/price_action_pro_backtest.py
