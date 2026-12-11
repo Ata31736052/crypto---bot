@@ -66,25 +66,62 @@ def fetch_1h(symbol,start_ms,end_ms):
         raise RuntimeError(f"Nonfinite OHLCV {symbol}")
     return d.reset_index(drop=True)
 
+_ATR_CACHE = {}
+
+def _atr_series(d):
+    key=id(d)
+    cached=_ATR_CACHE.get(key)
+    if cached is not None and cached[0] is d:
+        return cached[1]
+    high=d.high.to_numpy(dtype=float); low=d.low.to_numpy(dtype=float)
+    close=d.close.to_numpy(dtype=float)
+    prev=close[:-1]
+    tr=high[1:]-low[1:]
+    tr=__import__("numpy").maximum(tr,__import__("numpy").abs(high[1:]-prev))
+    tr=__import__("numpy").maximum(tr,__import__("numpy").abs(low[1:]-prev))
+    out=__import__("numpy").zeros(len(d),dtype=float)
+    if len(tr)>=ATR_N:
+        sums=__import__("numpy").convolve(tr,__import__("numpy").ones(ATR_N),mode="valid")
+        out[ATR_N:]=sums/ATR_N
+    _ATR_CACHE[key]=(d,out)
+    return out
+
 def atr_at(d,i):
     if i<ATR_N: return 0.0
-    tr=[]
-    for k in range(i-ATR_N+1,i+1):
-        p=float(d.close.iloc[k-1]); h=float(d.high.iloc[k]); l=float(d.low.iloc[k])
-        tr.append(max(h-l,abs(h-p),abs(l-p)))
-    return sum(tr)/ATR_N
+    return float(_atr_series(d)[i])
+
+# Build confirmed pivot indexes once per DataFrame. The old implementation
+# repeatedly sliced pandas frames for every candle and every candidate sweep.
+_PIVOT_CACHE = {}
+
+def _all_pivots(d):
+    key=id(d)
+    cached=_PIVOT_CACHE.get(key)
+    if cached is not None and cached[0] is d:
+        return cached[1],cached[2]
+    highs=[]; lows=[]
+    hv=d.high.to_numpy(dtype=float); lv=d.low.to_numpy(dtype=float)
+    for p in range(PIVOT_L, len(d)-PIVOT_R):
+        hs=hv[p-PIVOT_L:p+PIVOT_R+1]
+        ls=lv[p-PIVOT_L:p+PIVOT_R+1]
+        h=hv[p]; lo=lv[p]
+        if h==hs.max() and int((hs==h).sum())==1: highs.append((p,float(h)))
+        if lo==ls.min() and int((ls==lo).sum())==1: lows.append((p,float(lo)))
+    _PIVOT_CACHE[key]=(d,highs,lows)
+    return highs,lows
 
 def pivots_before(d, i):
-    # Only return pivots whose two right-side candles are already closed by i.
-    highs=[]; lows=[]
+    # Only pivots whose two right-side candles are closed by i; preserve
+    # the original 60-candidate lookback exactly.
+    from bisect import bisect_left
+    all_highs,all_lows=_all_pivots(d)
     end=i-PIVOT_R
     start=max(PIVOT_L,end-60)
-    for p in range(start,end):
-        w=d.iloc[p-PIVOT_L:p+PIVOT_R+1]
-        h=float(d.high.iloc[p]); l=float(d.low.iloc[p])
-        if h==float(w.high.max()) and int((w.high==h).sum())==1: highs.append((p,h))
-        if l==float(w.low.min()) and int((w.low==l).sum())==1: lows.append((p,l))
-    return highs,lows
+    hi_end=bisect_left(all_highs,(end,float("-inf")))
+    lo_end=bisect_left(all_lows,(end,float("-inf")))
+    hi_start=bisect_left(all_highs,(start,float("-inf")))
+    lo_start=bisect_left(all_lows,(start,float("-inf")))
+    return all_highs[hi_start:hi_end],all_lows[lo_start:lo_end]
 
 def market_bias(d,i):
     hi,lo=pivots_before(d,i)
