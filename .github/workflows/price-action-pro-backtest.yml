@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 360
     env:
       PA_DAYS: ${{ github.event_name == 'push' && '180' || inputs.days || '180' }}
-      PA_MAX_SYMBOLS: ${{ github.event_name == 'push' && '10' || inputs.max_symbols || '100' }}
+      PA_MAX_SYMBOLS: ${{ github.event_name == 'push' && '100' || inputs.max_symbols || '100' }}
       PA_FEE_BPS: ${{ inputs.fee_bps }}
       PA_SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
       PA_INITIAL_CAPITAL: "1000"
