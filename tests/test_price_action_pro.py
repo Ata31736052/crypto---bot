@@ -1,4 +1,10 @@
 import unittest
+import sys
+from pathlib import Path
+
+import pandas as pd
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import price_action_pro_backtest as replay
 
 from price_action_pro.engine import analyze, confirmed_swings, validate_bars
 
@@ -43,6 +49,48 @@ class PriceActionProTests(unittest.TestCase):
 
     def test_insufficient_history_has_no_trade(self):
         self.assertIsNone(analyze("ETHUSDT", bars_from([100, 101, 102])))
+
+
+    def test_optimized_pivots_match_reference_and_respect_confirmation(self):
+        closes = [100 + ((i * 17) % 23) - 11 for i in range(260)]
+        frame = pd.DataFrame({
+            "open": closes,
+            "high": [x + (i % 5) + 0.5 for i, x in enumerate(closes)],
+            "low": [x - (i % 7) - 0.5 for i, x in enumerate(closes)],
+            "close": closes,
+            "volume": [1000 + i for i in range(len(closes))],
+        })
+        for i in range(80, len(frame)):
+            expected_highs, expected_lows = [], []
+            end = i - replay.PIVOT_R
+            start = max(replay.PIVOT_L, end - 60)
+            for p in range(start, end):
+                w = frame.iloc[p-replay.PIVOT_L:p+replay.PIVOT_R+1]
+                h, lo = float(frame.high.iloc[p]), float(frame.low.iloc[p])
+                if h == float(w.high.max()) and int((w.high == h).sum()) == 1:
+                    expected_highs.append((p, h))
+                if lo == float(w.low.min()) and int((w.low == lo).sum()) == 1:
+                    expected_lows.append((p, lo))
+            self.assertEqual(replay.pivots_before(frame, i), (expected_highs, expected_lows))
+        self.assertTrue(all(p < 100 for p, _ in replay.pivots_before(frame, 102)[0]))
+        self.assertTrue(all(p < 100 for p, _ in replay.pivots_before(frame, 102)[1]))
+
+    def test_vectorized_atr_matches_reference(self):
+        closes = [100 + ((i * 13) % 19) for i in range(180)]
+        frame = pd.DataFrame({
+            "open": closes,
+            "high": [x + 2 + (i % 3) for i, x in enumerate(closes)],
+            "low": [x - 2 - (i % 4) for i, x in enumerate(closes)],
+            "close": closes,
+            "volume": [500 + i for i in range(len(closes))],
+        })
+        for i in range(replay.ATR_N, len(frame)):
+            tr = []
+            for k in range(i-replay.ATR_N+1, i+1):
+                prev = float(frame.close.iloc[k-1])
+                high, low = float(frame.high.iloc[k]), float(frame.low.iloc[k])
+                tr.append(max(high-low, abs(high-prev), abs(low-prev)))
+            self.assertAlmostEqual(replay.atr_at(frame, i), sum(tr)/replay.ATR_N, places=10)
 
 
 if __name__ == "__main__":
