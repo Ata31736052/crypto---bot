@@ -6,6 +6,7 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import requests
 import pandas as pd
+import numpy as np
 
 BASE=os.getenv("BINANCE_DATA_URL","https://data-api.binance.vision")
 DAYS=max(30,min(365,int(os.getenv("PA_DAYS") or "180")))
@@ -77,11 +78,11 @@ def _atr_series(d):
     close=d.close.to_numpy(dtype=float)
     prev=close[:-1]
     tr=high[1:]-low[1:]
-    tr=__import__("numpy").maximum(tr,__import__("numpy").abs(high[1:]-prev))
+    tr=np.maximum(tr,np.abs(high[1:]-prev))
     tr=__import__("numpy").maximum(tr,__import__("numpy").abs(low[1:]-prev))
-    out=__import__("numpy").zeros(len(d),dtype=float)
+    out=np.zeros(len(d),dtype=float)
     if len(tr)>=ATR_N:
-        sums=__import__("numpy").convolve(tr,__import__("numpy").ones(ATR_N),mode="valid")
+        sums=np.convolve(tr,np.ones(ATR_N),mode="valid")
         out[ATR_N:]=sums/ATR_N
     _ATR_CACHE[key]=(d,out)
     return out
