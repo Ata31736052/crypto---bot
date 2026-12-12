@@ -7,6 +7,7 @@ send Telegram messages. It returns research candidates only.
 from __future__ import annotations
 
 from math import isfinite
+from bisect import bisect_right
 from statistics import median
 from typing import Any, Iterable
 
@@ -162,8 +163,12 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
     first_sweep = max(20, current_i - CONFIG["sweep_lookback"] - 1)
     # Search most recent sweep first, but only use pivots confirmed before that sweep.
     for sweep_i in range(current_i - 2, first_sweep - 1, -1):
-        prefix = data[:sweep_i + 1]
-        sh, sl = confirmed_swings(prefix, CONFIG["pivot_left"], CONFIG["pivot_right"])
+        # Reuse pivots confirmed at the current bar, then exclude every pivot
+        # whose right-side confirmation candles had not closed by the sweep.
+        last_confirmed_pivot = sweep_i - CONFIG["pivot_right"]
+        h_end = bisect_right([x[0] for x in highs], last_confirmed_pivot)
+        l_end = bisect_right([x[0] for x in lows], last_confirmed_pivot)
+        sh, sl = highs[:h_end], lows[:l_end]
         pool = sl[-3:] if bullish else sh[-3:]
         if not pool:
             continue
@@ -225,7 +230,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
                 zone_low, zone_high = 0.0, 0.0
             touched = bool(fvg or order_block) and bar["low"] <= zone_high and bar["high"] >= zone_low
             reclaimed = bar["close"] > bar["open"] and bar["close"] > (zone_low + zone_high) / 2 if touched else False
-            stop = sweep_bar["low"] - _atr(prefix, CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
+            stop = sweep_bar["low"] - _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
             midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
             location_ok = bar["close"] <= midpoint
             htf_direction = "BULL"
@@ -234,7 +239,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             zone_low, zone_high = (min(fvg_low, ob_low), max(fvg_high, ob_high)) if fvg or order_block else (0.0, 0.0)
             touched = bool(fvg or order_block) and bar["high"] >= zone_low and bar["low"] <= zone_high
             reclaimed = bar["close"] < bar["open"] and bar["close"] < (zone_low + zone_high) / 2 if touched else False
-            stop = sweep_bar["high"] + _atr(prefix, CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
+            stop = sweep_bar["high"] + _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
             midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
             location_ok = bar["close"] >= midpoint
             htf_direction = "BEAR"
