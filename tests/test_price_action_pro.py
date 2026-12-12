@@ -281,5 +281,39 @@ class PriceActionProTests(unittest.TestCase):
         self.assertGreater(candidate["take_profit_2"], candidate["take_profit_1"])
 
 
+    def _synthetic_buy_fixture(self):
+        data = bars_from([100.0] * 100)
+        data[90] = {"open": 100.2, "high": 100.8, "low": 99.9, "close": 100.5, "volume": 100.0}
+        data[91] = {"open": 102.0, "high": 103.0, "low": 101.0, "close": 102.5, "volume": 100.0}
+        data[93] = {"open": 104.0, "high": 107.0, "low": 104.0, "close": 106.5, "volume": 100.0}
+        data[99] = {"open": 103.2, "high": 104.5, "low": 103.1, "close": 104.2, "volume": 150.0}
+        swings = {
+            "highs": [(70, 102.0), (88, 103.0)],
+            "lows": [(80, 100.0), (85, 100.1)],
+        }
+        return data, swings
+
+    def _analyze_synthetic_fixture(self, data, swings):
+        with (
+            patch("price_action_pro.engine.confirmed_swings", return_value=swings),
+            patch("price_action_pro.engine._atr", return_value=1.0),
+            patch("price_action_pro.engine._bias", return_value="BULL"),
+            patch("price_action_pro.engine._volume_ratio", return_value=1.5),
+            patch("price_action_pro.engine._equal_liquidity_pool", return_value=True),
+            patch("price_action_pro.engine._candle_evidence", return_value=(True, False)),
+        ):
+            return analyze("ETHUSDT", data, data, data)
+
+    def test_no_buy_without_liquidity_sweep(self):
+        data, swings = self._synthetic_buy_fixture()
+        data[90] = {"open": 100.2, "high": 100.8, "low": 100.01, "close": 100.5, "volume": 100.0}
+        self.assertIsNone(self._analyze_synthetic_fixture(data, swings))
+
+    def test_no_buy_without_pullback_zone_reclaim(self):
+        data, swings = self._synthetic_buy_fixture()
+        data[99] = {"open": 102.1, "high": 102.5, "low": 102.0, "close": 102.3, "volume": 150.0}
+        self.assertIsNone(self._analyze_synthetic_fixture(data, swings))
+
+
 if __name__ == "__main__":
     unittest.main()
