@@ -6,12 +6,12 @@ on:
       days:
         description: Historical replay window (30-365 days)
         required: true
-        default: "180"
+        default: "30"
         type: string
       max_symbols:
         description: Maximum current Binance Spot USDT symbols (10-100)
         required: true
-        default: "100"
+        default: "30"
         type: string
       fee_bps:
         description: Fee in basis points per side
@@ -58,7 +58,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: price-action-pro-180d-results
+          name: price-action-pro-research-results
           path: price-action-results/
           if-no-files-found: warn
           retention-days: 30
