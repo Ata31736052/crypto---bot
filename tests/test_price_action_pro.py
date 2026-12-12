@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import price_action_pro_backtest as replay
 
 from price_action_pro.engine import analyze, confirmed_swings, validate_bars
+from price_action_pro.config import CONFIG
 
 
 def bars_from(values):
@@ -42,6 +43,20 @@ class PriceActionProTests(unittest.TestCase):
         after_confirmation = confirmed_swings(data[:6], left=2, right=2)
         self.assertNotIn((3, data[3]["high"]), before_confirmation["highs"])
         self.assertIn((3, data[3]["high"]), after_confirmation["highs"])
+
+    def test_htf_alignment_is_configured_as_bonus(self):
+        self.assertTrue(CONFIG["htf_alignment_is_bonus"])
+
+    def test_equal_liquidity_pool_uses_atr_tolerance(self):
+        self.assertTrue(replay.equal_liquidity_pool([(1, 100.0), (2, 100.1)], 1.0))
+        self.assertFalse(replay.equal_liquidity_pool([(1, 100.0), (2, 101.0)], 1.0))
+
+    def test_candle_evidence_requires_directional_rejection_or_strength(self):
+        bullish = pd.Series({"open": 100.0, "high": 104.0, "low": 99.0, "close": 103.5})
+        bearish = pd.Series({"open": 103.0, "high": 104.0, "low": 99.0, "close": 99.5})
+        self.assertTrue(replay.candle_pattern_evidence(bullish, True))
+        self.assertTrue(replay.candle_pattern_evidence(bearish, False))
+        self.assertFalse(replay.candle_pattern_evidence(bullish, False))
 
     def test_flat_series_has_no_trade(self):
         data = bars_from([100.0] * 100)
