@@ -1,4 +1,4 @@
-name: Price Action Pro 180D isolated backtest
+name: Price Action Pro isolated research replay
 
 on:
   workflow_dispatch:
