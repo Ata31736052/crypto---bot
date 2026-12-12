@@ -1,50 +1,38 @@
 # Price Action Pro v1 — isolated research strategy
 
 ## Scope and safety
-This is a research-only price-action engine in price_action_pro/. It does not import or alter main.py, the production scanner, Telegram delivery, scheduler settings, exchange credentials, or order execution. It uses no exchange API itself. Its caller must pass already-closed OHLCV candles. Spot SELL is interpreted only as an inventory-exit/distribution alert; short selling is not implemented.
+This is a research-only price-action engine in `price_action_pro/`. It does not import or alter production `main.py`, the scanner, Telegram/Outbox, scheduler settings, exchange credentials, or order execution. It has no live exchange or notification side effects. Inputs must be already-closed OHLCV candles. A bearish SELL is only an inventory-exit alert; short selling is not implemented.
 
-## Framework translated into explicit rules
-The design draws on established price-action concepts discussed in Al Brooks' *Reading Price Charts Bar by Bar*, Lance Beggs' *YTC Price Action Trader*, Bob Volman's *Understanding Price Action*, and Anna Coulling's *A Complete Guide to Volume Price Analysis*. This is an original rule translation, not copied book text and not a claim that the books endorse these exact thresholds.
+## Price-action framework
+The rule translation draws on concepts discussed in Al Brooks' *Reading Price Charts Bar by Bar*, Lance Beggs' *YTC Price Action Trader*, Bob Volman's *Understanding Price Action*, and Anna Coulling's *A Complete Guide to Volume Price Analysis*. These are original implementation rules, not copied book text or thresholds endorsed by the authors.
 
-1. **Market structure:** confirmed swing highs/lows use a 2-left/2-right pivot. A pivot is unavailable until both right-side candles have closed. HH/HL and LH/LL classify 4H and Daily context.
-2. **Liquidity sweep:** BUY requires price to trade below a previously confirmed swing low and close back above it. SELL mirrors this above a confirmed swing high.
-3. **BOS / CHoCH proxy:** the signal candle must close beyond the latest confirmed opposing swing. This avoids treating a wick-only break as structure change.
-4. **Displacement:** real body must be at least 1.20 ATR and close near the directional extreme.
-5. **Fair Value Gap:** three-candle imbalance is measured and used as a quality bonus, not a standalone entry.
-6. **Order block:** the last opposing candle in the recent lookback is treated as a candidate zone; reclaim by the displacement close adds evidence, not an automatic entry.\n7. **Equal highs/lows:** nearby confirmed swing levels within 0.15 ATR identify clustered liquidity; a sweep of that pool adds evidence.\n8. **Premium/discount:** the sweep must probe the appropriate half of the recent confirmed dealing range and reclaim its midpoint to earn a location bonus.\n9. **Candle behavior:** strong close or rejection wick can add evidence; candle names alone never trigger a trade.
-10. **Volume/effort:** latest volume is compared with the median of the previous 20 closed bars. Volume is corroboration, not a direction predictor.
-11. **Location / invalidation:** stop is beyond the sweep extreme plus 0.15 ATR. Entries with stop distance outside 0.20–6.00% or less than 1.80R room to the nearest confirmed opposing swing are rejected.
-12. **Multi-timeframe context:** 4H and Daily structure contribute up to two points. They are context bonuses, not mandatory trend gates for a reversal. No 30M confirmation is imposed.
-13. **Quality:** hard requirements are sweep + structure break + displacement; minimum composite score is 7. TP1=1.8R and TP2=2.4R.
+1. **Structure:** confirmed swing highs/lows use a 2-left/2-right pivot. A pivot is unavailable until both right-side candles close. HH/HL and LH/LL describe 4H and Daily context.
+2. **Liquidity sweep:** BUY requires a trade below a previously confirmed swing low and a close back above it. SELL mirrors this above a confirmed swing high.
+3. **BOS / CHoCH:** a later candle must close beyond the opposing swing that existed before the sweep.
+4. **Displacement:** the structure-break candle must have a directional body of at least 1.20 ATR and close near its directional extreme.
+5. **Pullback:** within 8 closed 1H candles after displacement, price must revisit the valid FVG and/or last opposing-candle zone and close back in the setup direction.
+6. **FVG / order block:** these define possible pullback zones and contribute quality evidence; neither is a standalone entry.
+7. **Equal highs/lows:** confirmed swing levels within 0.15 ATR form a liquidity pool and add a score point.
+8. **Premium/discount:** location in the appropriate half of the recent dealing range adds a score point; it is not a mandatory trend-direction gate.
+9. **Candle behavior:** a strong close or rejection wick adds evidence; candle names alone never trigger a trade.
+10. **Volume:** latest volume is compared with the median of the previous 20 closed bars. A ratio of at least 1.20 adds a score point; lower volume is not an automatic rejection.
+11. **4H / Daily context:** each aligned timeframe adds a score point, up to two. Misalignment does not automatically block a reversal. No 30M confirmation is required.
+12. **Risk and quality:** hard setup requirements are sweep + later structure break + displacement + valid pullback/reclaim. Minimum score is 7. Stop is beyond the sweep extreme plus 0.15 ATR; stop distance must be 0.20–6.00%, with at least 1.80R room to the nearest opposing swing. TP1=1.8R and TP2=2.4R.
 
-## Scanner constraints reserved for integration
-1H decisions; 4H + 1D context; max 100 Binance Spot USDT pairs; $5M minimum 24h quote volume; BTC context-only; 1% equity risk; max notional 100% of equity; initial research capital 1,000 USDT. These are configuration targets only until a separate backtest and integration review.
+The signal engine returns research candidates from closed candles. The historical replay enters at the next 1H candle open, uses 1% equity risk and caps notional at 100% of equity. TP1 closes half; the remaining stop moves to breakeven; TP2 closes the rest. If stop and target are both touched in one candle, stop is assumed first.
 
-## Validation required before any use
-- Unit tests and static/compile checks.
-- No-lookahead test proving pivots and context only use closed candles.
-- Historical replay with identical candle manifests, 10 bps fee and 5 bps slippage per side, shared 1,000 USDT ledger, 1% risk and 100% max notional.
-- Report portfolio net P&L, max drawdown, profit factor, accepted trades, fees/slippage, TP1 partials, stop-after-TP1, gaps, MAE/MFE, holding time, and per-regime performance.
-- Walk-forward/out-of-sample validation and universe survivorship-bias disclosure.
-- Compare against current main and prior Bottom Hunter prototype on the same data. Do not merge based on unit tests or candidate counts alone.
+## Configuration reserved for possible integration
+1H decisions; 4H + 1D context; up to 100 eligible Binance Spot USDT pairs; minimum $5M 24h quote volume; BTC context-only; $1,000 initial research capital. These are research settings only and are not active production settings.
 
-The initial prototype's earlier 180-day result was materially negative; this v1 is a new hypothesis, not a fix proven to improve it.
+## Validation and replay
+- Isolated unit tests and compile checks run on branch pushes and PR changes.
+- The test suite checks closed-pivot confirmation/no-lookahead, OHLCV validation, ATR/pivot parity, equal-liquidity evidence, candle evidence, and shared thresholds between engine and replay.
+- The historical replay is a separate, **manual-only** workflow. It does not run automatically on branch pushes.
+- Safe workflow defaults are a 30-day window and 30 symbols. Longer windows (including 180 days) require a deliberate manual selection; no 180-day replay is triggered by code updates.
+- Replay costs default to 10 bps fee and 5 bps slippage per side, with one shared $1,000 Spot ledger and one concurrent position.
+- Outputs: `summary.json`, `trades.csv`, `errors.json`, and `universe_snapshot.json`.
 
+## Research limitations and release gates
+The replay selects the current high-volume universe, not a historical point-in-time universe; survivorship and universe-selection bias remain. A 30-day screening result is not proof of edge. Before any integration, review trade count, net P&L, profit factor, max drawdown, fees/slippage, MAE/MFE, holding time, sell-exit frequency, and regime performance. Then run walk-forward/out-of-sample validation and a point-in-time universe audit. Compare with current main and the prior Bottom Hunter prototype on identical data. Do not merge based on unit tests or candidate counts alone.
 
-## Sequential historical replay (separate workflow)
-`scripts/price_action_pro_backtest.py` is an independent replay and does not import production `main.py`. It selects the current top 100 eligible Binance Spot USDT pairs above $5m 24h quote volume, excludes BTC from trading, and records the exact universe snapshot. It downloads 260 warm-up days plus the requested replay period, uses only closed 1H candles, and derives 4H/1D context from completed resampled candles.
-
-### Entry sequence
-- Find a confirmed external swing liquidity sweep and close back inside.
-- Require a later close through the opposing swing that existed before the sweep (CHoCH/BOS).
-- Require ATR displacement on that later structure-break candle.
-- Wait for a subsequent pullback into the displacement FVG / last opposing-candle zone.
-- Require a directional reclaim candle and relative volume >= 1.20x.
-- Enter at the next 1H candle OPEN, not at the signal close.
-- Use the sweep extreme plus 0.15 ATR for structural invalidation; risk 1% equity, max notional 100%, TP1 1.8R on half, move remaining stop to breakeven, TP2 2.4R. A confirmed bearish setup exits Spot inventory at the next candle open; it never opens a short.
-- If stop and target are both touched within one candle, stop is assumed first.
-
-The replay uses a single concurrent Spot position and shared 1,000 USDT equity, chronologically sorted signals. It applies 10 bps fee and 5 bps slippage per side by default. Results include summary.json, trades.csv, errors.json and universe_snapshot.json.
-
-### Important research limitations
-This is a current-universe historical replay, so survivorship bias remains and is disclosed. It is not a historical point-in-time universe. The first run is a screening benchmark, not proof of edge. Review trade count, profit factor, net P&L, drawdown, costs, sell-exit frequency, and per-regime performance before any integration. A separate walk-forward test and point-in-time universe audit are required before merge/live use.
+This remains an isolated hypothesis. Nothing in this branch is merged or deployed to the live scanner.
