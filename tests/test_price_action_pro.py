@@ -7,7 +7,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import price_action_pro_backtest as replay
 
-from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before, _zone_bounds
+from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before, _pullback_zone_reclaim
 from price_action_pro.config import CONFIG
 
 
@@ -53,11 +53,40 @@ class PriceActionProTests(unittest.TestCase):
             expected = confirmed_swings(data[:sweep_i + 1])
             self.assertEqual(actual, (expected["highs"], expected["lows"]))
 
-    def test_valid_fvg_zone_does_not_expand_to_invalid_zone(self):
-        self.assertEqual(_zone_bounds(100, 102, 80, 90, True, False), (100, 102))
-        self.assertEqual(_zone_bounds(100, 102, 80, 90, False, True), (80, 90))
-        self.assertEqual(_zone_bounds(100, 102, 80, 90, True, True), (80, 102))
-        self.assertEqual(_zone_bounds(100, 102, 80, 90, False, False), (0.0, 0.0))
+    def test_separated_fvg_and_ob_do_not_create_a_false_zone_between_them(self):
+        gap_bar = {"open": 94.0, "high": 96.0, "low": 93.5, "close": 95.5, "volume": 100.0}
+        touched, reclaimed, zones = _pullback_zone_reclaim(
+            gap_bar, True, 100.0, 102.0, 80.0, 90.0, True, True
+        )
+        self.assertFalse(touched)
+        self.assertFalse(reclaimed)
+        self.assertEqual(zones, ())
+
+    def test_valid_fvg_and_ob_are_checked_independently(self):
+        fvg_bar = {"open": 100.5, "high": 101.8, "low": 100.2, "close": 101.6, "volume": 100.0}
+        touched, reclaimed, zones = _pullback_zone_reclaim(
+            fvg_bar, True, 100.0, 102.0, 80.0, 90.0, True, True
+        )
+        self.assertTrue(touched)
+        self.assertTrue(reclaimed)
+        self.assertEqual(zones, ("FVG",))
+
+        ob_bar = {"open": 85.0, "high": 89.0, "low": 84.0, "close": 88.0, "volume": 100.0}
+        touched, reclaimed, zones = _pullback_zone_reclaim(
+            ob_bar, True, 100.0, 102.0, 80.0, 90.0, True, True
+        )
+        self.assertTrue(touched)
+        self.assertTrue(reclaimed)
+        self.assertEqual(zones, ("OB",))
+
+    def test_bearish_zones_are_checked_independently(self):
+        gap_bar = {"open": 105.0, "high": 106.0, "low": 104.0, "close": 104.5, "volume": 100.0}
+        touched, reclaimed, zones = _pullback_zone_reclaim(
+            gap_bar, False, 100.0, 102.0, 110.0, 120.0, True, True
+        )
+        self.assertFalse(touched)
+        self.assertFalse(reclaimed)
+        self.assertEqual(zones, ())
 
     def test_intrabar_stop_precedes_sell_signal_at_next_open(self):
         frame = pd.DataFrame({
