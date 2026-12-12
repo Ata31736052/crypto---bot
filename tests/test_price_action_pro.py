@@ -258,7 +258,7 @@ class PriceActionProTests(unittest.TestCase):
             "highs": [(70, 104.0), (88, 105.0)],
             "lows": [(80, 100.0), (85, 100.1)],
         }
-        with patch("price_action_pro.engine.confirmed_swings", return_value=swings), \\
+        with patch("price_action_pro.engine.confirmed_swings", return_value=swings), \
              patch("price_action_pro.engine._atr", return_value=1.0), \\
              patch("price_action_pro.engine._bias", return_value="BULL"), \\
              patch("price_action_pro.engine._volume_ratio", return_value=1.5), \\
