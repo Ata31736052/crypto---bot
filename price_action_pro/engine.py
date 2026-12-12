@@ -249,7 +249,6 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
 
         order_block, ob_low, ob_high = _order_block_zone(data, sweep_i, confirm_i, bullish)
         if bullish:
-            ob_low, ob_high = (ob_low, ob_high) if order_block else (fvg_low, fvg_high)
             touched, reclaimed, touched_zones = _pullback_zone_reclaim(
                 bar, True, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
             )
@@ -258,7 +257,6 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             location_ok = bar["close"] <= midpoint
             htf_direction = "BULL"
         else:
-            ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
             touched, reclaimed, touched_zones = _pullback_zone_reclaim(
                 bar, False, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
             )
