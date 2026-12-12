@@ -147,6 +147,15 @@ def _premium_discount_reclaim(bar: dict[str, float], swings: dict[str, list[tupl
     # The sweep probes the correct half of the dealing range, then closes back through EQ.
     return (bar["low"] < midpoint < bar["close"]) if bullish else (bar["high"] > midpoint > bar["close"])
 
+def _swings_confirmed_before(swings: dict[str, list[tuple[int, float]]], sweep_i: int) -> tuple[list[tuple[int, float]], list[tuple[int, float]]]:
+    """Return only pivots whose right-side confirmation bars closed by sweep_i."""
+    limit = sweep_i - CONFIG["pivot_right"]
+    highs, lows = swings["highs"], swings["lows"]
+    h_end = bisect_right([x[0] for x in highs], limit)
+    l_end = bisect_right([x[0] for x in lows], limit)
+    return highs[:h_end], lows[:l_end]
+
+
 def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, list[tuple[int, float]]],
                    atr: float, context: tuple[str, str]) -> dict[str, Any] | None:
     """Evaluate the full sequence: sweep -> later CHoCH/displacement -> later pullback."""
@@ -165,10 +174,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
     for sweep_i in range(current_i - 2, first_sweep - 1, -1):
         # Reuse pivots confirmed at the current bar, then exclude every pivot
         # whose right-side confirmation candles had not closed by the sweep.
-        last_confirmed_pivot = sweep_i - CONFIG["pivot_right"]
-        h_end = bisect_right([x[0] for x in highs], last_confirmed_pivot)
-        l_end = bisect_right([x[0] for x in lows], last_confirmed_pivot)
-        sh, sl = highs[:h_end], lows[:l_end]
+        sh, sl = _swings_confirmed_before(swings, sweep_i)
         pool = sl[-3:] if bullish else sh[-3:]
         if not pool:
             continue
