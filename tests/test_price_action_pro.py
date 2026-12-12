@@ -58,7 +58,7 @@ class PriceActionProTests(unittest.TestCase):
             "highs": [(5, 120.0), (35, 115.0), (48, 110.0)],
             "lows": [(8, 90.0), (38, 95.0), (49, 97.0)],
         }
-        with patch.dict(CONFIG, {"structure_lookback": 30}):
+        with patch.dict(CONFIG, {"structure_lookback": 20}):
             self.assertEqual(_opposing_swing_before(swings, 50, True), (48, 110.0))
             self.assertIsNone(_opposing_swing_before(swings, 34, True))
             self.assertEqual(_opposing_swing_before(swings, 50, False), (49, 97.0))
