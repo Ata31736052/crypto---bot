@@ -9,6 +9,7 @@ CONFIG = {
     "pivot_right": 2,
     "structure_lookback": 30,
     "sweep_lookback": 20,
+    "pullback_window": 8,
     "displacement_atr_multiple": 1.20,
     "minimum_body_fraction": 0.55,
     "minimum_close_location": 0.70,
