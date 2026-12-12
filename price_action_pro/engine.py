@@ -184,6 +184,15 @@ def _swings_confirmed_before(swings: dict[str, list[tuple[int, float]]], sweep_i
     return highs[:h_end], lows[:l_end]
 
 
+def _opposing_swing_before(swings: dict[str, list[tuple[int, float]]], sweep_i: int,
+                            bullish: bool) -> tuple[int, float] | None:
+    """Return the latest opposing structure pivot within the configured lookback."""
+    pivots = swings["highs"] if bullish else swings["lows"]
+    earliest = sweep_i - CONFIG["structure_lookback"]
+    eligible = [pivot for pivot in pivots if earliest <= pivot[0] < sweep_i]
+    return eligible[-1] if eligible else None
+
+
 def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, list[tuple[int, float]]],
                    atr: float, context: tuple[str, str]) -> dict[str, Any] | None:
     """Evaluate the full sequence: sweep -> later CHoCH/displacement -> later pullback."""
@@ -214,10 +223,12 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         if not swept:
             continue
 
-        opposing = [x for x in (sh if bullish else sl) if x[0] < sweep_i]
-        if not opposing:
+        opposing = _opposing_swing_before(
+            {"highs": sh, "lows": sl}, sweep_i, bullish
+        )
+        if opposing is None:
             continue
-        choch_level = opposing[-1][1]
+        choch_level = opposing[1]
         confirm_i = None
         for k in range(sweep_i + 1, current_i):
             candle = data[k]
