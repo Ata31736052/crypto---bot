@@ -203,12 +203,7 @@ def simulate_trade(symbol,entry,stop,after,df,sell_signal_indices,qty):
     tp1=False; exit_reason="END"; exit_price=float(df.close.iloc[-1]); exit_index=len(df)-1
     for k in range(after,len(df)):
         b=df.iloc[k]; lo=float(b.low); hi=float(b.high)
-        if k in sell_signal_indices and k+1<len(df):
-            px=float(df.open.iloc[k+1])*(1-SLIP)
-            realized+=(px-entry)*remaining
-            fees+=px*remaining*FEE; remaining=0
-            exit_reason="PRICE_ACTION_SELL"; exit_price=px; exit_index=k+1
-            break
+        # Intrabar stop/targets happen before a signal can exit at the next open.
         stop_hit=lo<=stop
         tp1_hit=hi>=t1
         tp2_hit=hi>=t2
@@ -228,6 +223,12 @@ def simulate_trade(symbol,entry,stop,after,df,sell_signal_indices,qty):
             realized+=(px-entry)*remaining
             fees+=px*remaining*FEE; remaining=0
             exit_reason="TP2"; exit_price=px; exit_index=k
+            break
+        if k in sell_signal_indices and k+1<len(df) and remaining>0:
+            px=float(df.open.iloc[k+1])*(1-SLIP)
+            realized+=(px-entry)*remaining
+            fees+=px*remaining*FEE; remaining=0
+            exit_reason="PRICE_ACTION_SELL"; exit_price=px; exit_index=k+1
             break
     if remaining>0:
         px=exit_price*(1-SLIP)
