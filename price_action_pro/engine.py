@@ -146,15 +146,22 @@ def _pullback_zone_reclaim(bar: dict[str, float], bullish: bool,
     return bool(touched), any(reclaimed for _, reclaimed in touched), tuple(name for name, _ in touched)
 
 
-def _order_block_reclaim(data: list[dict[str, float]], bullish: bool) -> bool:
-    """A simple last-opposing-candle zone reclaimed by the displacement close."""
-    lookback = CONFIG["order_block_lookback"]
-    for candle in reversed(data[-lookback-1:-1]):
-        if bullish and candle["close"] < candle["open"] and data[-1]["close"] > candle["high"]:
-            return True
-        if not bullish and candle["close"] > candle["open"] and data[-1]["close"] < candle["low"]:
-            return True
-    return False
+def _order_block_zone(data: list[dict[str, float]], sweep_i: int,
+                      confirm_i: int, bullish: bool) -> tuple[bool, float, float]:
+    """Accept only the nearest opposing candle actually broken by displacement."""
+    start = max(sweep_i + 1, confirm_i - CONFIG["order_block_lookback"])
+    opposing = [
+        candle for candle in data[start:confirm_i]
+        if (candle["close"] < candle["open"] if bullish else candle["close"] > candle["open"])
+    ]
+    if not opposing:
+        return False, 0.0, 0.0
+    candle = opposing[-1]
+    displacement_close = data[confirm_i]["close"]
+    broken = displacement_close > candle["high"] if bullish else displacement_close < candle["low"]
+    if not broken:
+        return False, 0.0, 0.0
+    return True, candle["low"], candle["high"]
 
 
 def _premium_discount_reclaim(bar: dict[str, float], swings: dict[str, list[tuple[int, float]]],
@@ -240,13 +247,9 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
                 fvg_low, fvg_high = confirm["high"], two_back["low"]
             fvg = fvg_high > fvg_low and (fvg_high - fvg_low) >= atr * CONFIG["fvg_min_atr_fraction"]
 
-        opposing_candles = [
-            data[j] for j in range(max(sweep_i + 1, confirm_i - CONFIG["order_block_lookback"]), confirm_i)
-            if (data[j]["close"] < data[j]["open"] if bullish else data[j]["close"] > data[j]["open"])
-        ]
-        order_block = bool(opposing_candles)
+        order_block, ob_low, ob_high = _order_block_zone(data, sweep_i, confirm_i, bullish)
         if bullish:
-            ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
+            ob_low, ob_high = (ob_low, ob_high) if order_block else (fvg_low, fvg_high)
             touched, reclaimed, touched_zones = _pullback_zone_reclaim(
                 bar, True, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
             )
