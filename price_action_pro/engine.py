@@ -215,7 +215,14 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         order_block = bool(opposing_candles)
         if bullish:
             ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
-            zone_low, zone_high = (min(fvg_low, ob_low), max(fvg_high, ob_high)) if fvg or order_block else (0.0, 0.0)
+            if fvg and order_block:
+                zone_low, zone_high = min(fvg_low, ob_low), max(fvg_high, ob_high)
+            elif fvg:
+                zone_low, zone_high = fvg_low, fvg_high
+            elif order_block:
+                zone_low, zone_high = ob_low, ob_high
+            else:
+                zone_low, zone_high = 0.0, 0.0
             touched = bool(fvg or order_block) and bar["low"] <= zone_high and bar["high"] >= zone_low
             reclaimed = bar["close"] > bar["open"] and bar["close"] > (zone_low + zone_high) / 2 if touched else False
             stop = sweep_bar["low"] - _atr(prefix, CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
