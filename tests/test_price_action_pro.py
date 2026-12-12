@@ -246,5 +246,38 @@ class PriceActionProTests(unittest.TestCase):
             self.assertAlmostEqual(replay.atr_at(frame, i), sum(tr)/replay.ATR_N, places=10)
 
 
+    def test_end_to_end_synthetic_buy_requires_sweep_choch_displacement_and_reclaim(self):
+        data = bars_from([100.0] * 100)
+        # Sweep below a previously confirmed low, then a bullish displacement
+        # that breaks the pre-sweep opposing swing, followed by an FVG reclaim.
+        data[90] = {"open": 100.2, "high": 100.8, "low": 99.9, "close": 100.5, "volume": 100.0}
+        data[91] = {"open": 102.0, "high": 103.0, "low": 101.0, "close": 102.5, "volume": 100.0}
+        data[93] = {"open": 104.0, "high": 107.0, "low": 106.0, "close": 106.5, "volume": 100.0}
+        data[99] = {"open": 105.7, "high": 106.5, "low": 105.5, "close": 106.1, "volume": 150.0}
+        swings = {
+            "highs": [(70, 104.0), (88, 105.0)],
+            "lows": [(80, 100.0), (85, 100.1)],
+        }
+        with patch("price_action_pro.engine.confirmed_swings", return_value=swings), \\
+             patch("price_action_pro.engine._atr", return_value=1.0), \\
+             patch("price_action_pro.engine._bias", return_value="BULL"), \\
+             patch("price_action_pro.engine._volume_ratio", return_value=1.5), \\
+             patch("price_action_pro.engine._equal_liquidity_pool", return_value=True), \\
+             patch("price_action_pro.engine._candle_evidence", return_value=(True, False)):
+            candidate = analyze("ETHUSDT", data, data, data)
+
+        self.assertIsNotNone(candidate)
+        self.assertEqual(candidate["side"], "BUY")
+        self.assertEqual(candidate["setup"], "SWEEP_THEN_CHOCH_DISPLACEMENT_THEN_PULLBACK")
+        self.assertEqual(candidate["sweep_index"], 90)
+        self.assertEqual(candidate["choch_index"], 93)
+        self.assertTrue(candidate["evidence"]["liquidity_sweep"])
+        self.assertTrue(candidate["evidence"]["structure_break_after_sweep"])
+        self.assertTrue(candidate["evidence"]["directional_displacement"])
+        self.assertTrue(candidate["evidence"]["pullback_reclaim"])
+        self.assertIn("FVG", candidate["evidence"]["pullback_zones_touched"])
+        self.assertGreater(candidate["take_profit_2"], candidate["take_profit_1"])
+
+
 if __name__ == "__main__":
     unittest.main()
