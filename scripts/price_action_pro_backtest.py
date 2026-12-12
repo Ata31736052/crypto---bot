@@ -7,30 +7,34 @@ from datetime import datetime, timezone, timedelta
 import requests
 import pandas as pd
 import numpy as np
+from price_action_pro.config import CONFIG
 
 BASE=os.getenv("BINANCE_DATA_URL","https://data-api.binance.vision")
-DAYS=max(30,min(365,int(os.getenv("PA_DAYS") or "180")))
-MAX_SYMBOLS=max(10,min(100,int(os.getenv("PA_MAX_SYMBOLS") or "100")))
+DAYS=max(30,min(365,int(os.getenv("PA_DAYS") or "30")))
+MAX_SYMBOLS=max(10,min(CONFIG["universe_max_symbols"],int(os.getenv("PA_MAX_SYMBOLS") or "30")))
 FEE=float(os.getenv("PA_FEE_BPS") or "10")/10000
 SLIP=float(os.getenv("PA_SLIPPAGE_BPS") or "5")/10000
-INITIAL=float(os.getenv("PA_INITIAL_CAPITAL","1000"))
-RISK=float(os.getenv("PA_RISK_PCT","1"))/100
-MAX_NOTIONAL=float(os.getenv("PA_MAX_NOTIONAL_PCT","100"))/100
+INITIAL=float(os.getenv("PA_INITIAL_CAPITAL",str(CONFIG["initial_capital_usdt"])))
+RISK=float(os.getenv("PA_RISK_PCT",str(CONFIG["risk_per_trade_pct"])))/100
+MAX_NOTIONAL=float(os.getenv("PA_MAX_NOTIONAL_PCT",str(CONFIG["max_position_pct_equity"])))/100
 OUT=Path("price-action-results"); OUT.mkdir(exist_ok=True)
 S=requests.Session(); S.headers.update({"User-Agent":"PriceActionProResearch/1.0"})
 INTERVAL_MS=3600000
-PIVOT_L=PIVOT_R=2
-ATR_N=14
-SWEEP_WINDOW=12
-PULLBACK_WINDOW=8
-MIN_VOL_RATIO=1.20
-MIN_FVG_ATR_FRACTION=.05
-MIN_SCORE=7
-EQUAL_LEVEL_TOLERANCE_ATR=.15
-MIN_STOP_PCT=.20
-MAX_STOP_PCT=6.0
-TP1_R=1.8
-TP2_R=2.4
+PIVOT_L=CONFIG["pivot_left"]
+PIVOT_R=CONFIG["pivot_right"]
+ATR_N=CONFIG["atr_period"]
+SWEEP_WINDOW=CONFIG["sweep_lookback"]
+PULLBACK_WINDOW=CONFIG["pullback_window"]
+MINIMUM_BARS=CONFIG["minimum_bars"]
+MIN_VOL_RATIO=CONFIG["minimum_volume_ratio"]
+MIN_FVG_ATR_FRACTION=CONFIG["fvg_min_atr_fraction"]
+MIN_SCORE=CONFIG["minimum_score"]
+EQUAL_LEVEL_TOLERANCE_ATR=CONFIG["equal_level_tolerance_atr"]
+MIN_STOP_PCT=CONFIG["minimum_stop_pct"]
+MAX_STOP_PCT=CONFIG["maximum_stop_pct"]
+MIN_ROOM_R=CONFIG["minimum_room_to_obstacle_r"]
+TP1_R=CONFIG["tp1_r"]
+TP2_R=CONFIG["tp2_r"]
 
 def get_json(url,params=None):
     for attempt in range(6):
@@ -45,7 +49,7 @@ def universe():
     info=get_json(BASE+"/api/v3/exchangeInfo")
     allowed={x["symbol"] for x in info["symbols"] if x.get("status")=="TRADING" and x.get("quoteAsset")=="USDT" and x.get("isSpotTradingAllowed",True)}
     tickers=get_json(BASE+"/api/v3/ticker/24hr")
-    rows=[x for x in tickers if x.get("symbol") in allowed and not x["symbol"].startswith("BTC") and float(x.get("quoteVolume",0))>=5_000_000]
+    rows=[x for x in tickers if x.get("symbol") in allowed and not x["symbol"].startswith("BTC") and float(x.get("quoteVolume",0))>=CONFIG["minimum_24h_quote_volume_usdt"]]
     rows.sort(key=lambda x:float(x["quoteVolume"]),reverse=True)
     return [x["symbol"] for x in rows[:MAX_SYMBOLS]], rows
 
@@ -167,7 +171,7 @@ def candle_pattern_evidence(row, bullish):
 def setup_at(d,i,bias4,bias1d):
     """Sweep -> later CHoCH/displacement -> later pullback into FVG/OB."""
     atr=atr_at(d,i)
-    if atr<=0 or i<80:return None
+    if atr<=0 or i<MINIMUM_BARS:return None
     highs,lows=pivots_before(d,i)
     if len(highs)<2 or len(lows)<2:return None
     current=d.iloc[i]
@@ -202,7 +206,7 @@ def setup_at(d,i,bias4,bias1d):
                 displaced=body>=atr_at(d,k)*1.2 and (float(b.close)>float(b.open) and loc>=.70 if bullish else float(b.close)<float(b.open) and loc<=.30)
                 if broke and displaced:
                     confirm_i=k; break
-            if confirm_i is None or i<=confirm_i: continue
+            if confirm_i is None or i<=confirm_i or i-confirm_i>PULLBACK_WINDOW: continue
             # Pullback must revisit the displacement FVG or last opposing candle zone
             # and close back in trade direction. Entry is next candle OPEN.
             conf=d.iloc[confirm_i]
@@ -247,7 +251,7 @@ def setup_at(d,i,bias4,bias1d):
             obstacle=min((x for x in obstacles if x>entry),default=None) if bullish else max((x for x in obstacles if x<entry),default=None)
             if obstacle is not None:
                 room_r=(obstacle-entry)/risk if bullish else (entry-obstacle)/risk
-                if room_r<1.80: continue
+                if room_r<MIN_ROOM_R: continue
             aligned=sum(1 for bias in (bias4,bias1d) if bias==htf_direction)
             equal_pool=equal_liquidity_pool(lows if bullish else highs,atr)
             candle_ok=candle_pattern_evidence(current,bullish)
@@ -314,12 +318,12 @@ def main():
             h4=resample_context(d,"4h"); d1=resample_context(d,"1D")
             first=int(d.open_time.searchsorted(cutoff))
             sells=set(); seen=set()
-            for i in range(max(first,80),len(d)-1):
+            for i in range(max(first,MINIMUM_BARS),len(d)-1):
                 ts=d.open_time.iloc[i]
                 ix4=int(h4.open_time.searchsorted(ts,side="left"))-1
                 ix1=int(d1.open_time.searchsorted(ts,side="left"))-1
-                b4=market_bias(h4,ix4) if ix4>=80 else "NEUTRAL"
-                b1=market_bias(d1,ix1) if ix1>=80 else "NEUTRAL"
+                b4=market_bias(h4,ix4) if ix4>=MINIMUM_BARS else "NEUTRAL"
+                b1=market_bias(d1,ix1) if ix1>=MINIMUM_BARS else "NEUTRAL"
                 setup=setup_at(d,i,b4,b1)
                 if not setup: continue
                 key=(setup["side"],setup["sweep_index"],setup["choch_index"])
