@@ -315,5 +315,68 @@ class PriceActionProTests(unittest.TestCase):
         self.assertIsNone(self._analyze_synthetic_fixture(data, swings))
 
 
+    def test_end_to_end_synthetic_sell_requires_high_sweep_choch_displacement_and_reclaim(self):
+        data, bullish_swings = self._synthetic_buy_fixture()
+        # Mirror the BUY fixture around price=200 to create a bearish sequence.
+        mirrored = [{
+            "open": 200.0 - b["open"],
+            "high": 200.0 - b["low"],
+            "low": 200.0 - b["high"],
+            "close": 200.0 - b["close"],
+            "volume": b["volume"],
+        } for b in data]
+        swings = {
+            "highs": [(i, 200.0 - p) for i, p in bullish_swings["lows"]],
+            "lows": [(i, 200.0 - p) for i, p in bullish_swings["highs"]],
+        }
+        with (
+            patch("price_action_pro.engine.confirmed_swings", return_value=swings),
+            patch("price_action_pro.engine._atr", return_value=1.0),
+            patch("price_action_pro.engine._bias", return_value="BEAR"),
+            patch("price_action_pro.engine._volume_ratio", return_value=1.5),
+            patch("price_action_pro.engine._equal_liquidity_pool", return_value=True),
+            patch("price_action_pro.engine._candle_evidence", return_value=(False, True)),
+        ):
+            candidate = analyze("ETHUSDT", mirrored, mirrored, mirrored)
+
+        self.assertIsNotNone(candidate)
+        self.assertEqual(candidate["side"], "SELL")
+        self.assertEqual(candidate["sweep_index"], 90)
+        self.assertEqual(candidate["choch_index"], 93)
+        self.assertTrue(candidate["evidence"]["liquidity_sweep"])
+        self.assertTrue(candidate["evidence"]["structure_break_after_sweep"])
+        self.assertTrue(candidate["evidence"]["directional_displacement"])
+        self.assertTrue(candidate["evidence"]["pullback_reclaim"])
+        self.assertLess(candidate["take_profit_2"], candidate["take_profit_1"])
+
+    def test_bearish_signal_exits_existing_spot_inventory_only(self):
+        frame = pd.DataFrame({
+            "open": [100.0, 100.0, 99.0, 98.0],
+            "high": [101.0, 101.0, 100.0, 99.0],
+            "low": [99.0, 98.0, 97.0, 96.0],
+            "close": [100.0, 99.0, 98.0, 97.0],
+        })
+        _, _, reason, _, exit_index = replay.simulate_trade(
+            "ETHUSDT", 100.0, 90.0, 1, frame, {1}, 1.0
+        )
+        self.assertEqual(reason, "PRICE_ACTION_SELL")
+        self.assertEqual(exit_index, 2)
+
+    def test_bearish_signal_cannot_create_a_short_without_spot_inventory(self):
+        frame = pd.DataFrame({
+            "open": [100.0, 99.0, 98.0],
+            "high": [101.0, 100.0, 99.0],
+            "low": [99.0, 98.0, 97.0],
+            "close": [100.0, 99.0, 98.0],
+        })
+        pnl, fees, reason, tp1, exit_index = replay.simulate_trade(
+            "ETHUSDT", 100.0, 90.0, 1, frame, {1}, 0.0
+        )
+        self.assertEqual((pnl, fees), (0.0, 0.0))
+        self.assertEqual(reason, "END")
+        self.assertFalse(tp1)
+        self.assertEqual(exit_index, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
