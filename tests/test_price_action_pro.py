@@ -7,7 +7,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import price_action_pro_backtest as replay
 
-from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before, _pullback_zone_reclaim
+from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before, _pullback_zone_reclaim, _order_block_zone
 from price_action_pro.config import CONFIG
 
 
@@ -87,6 +87,21 @@ class PriceActionProTests(unittest.TestCase):
         self.assertFalse(touched)
         self.assertFalse(reclaimed)
         self.assertEqual(zones, ())
+
+    def test_order_block_requires_displacement_close_beyond_nearest_opposing_candle(self):
+        data = [
+            {"open": 100.0, "high": 101.0, "low": 99.0, "close": 99.5, "volume": 100.0},
+            {"open": 99.5, "high": 100.0, "low": 98.0, "close": 98.5, "volume": 100.0},
+            {"open": 98.5, "high": 102.0, "low": 98.0, "close": 101.5, "volume": 100.0},
+        ]
+        valid, low, high = _order_block_zone(data, 0, 2, True)
+        self.assertFalse(valid)
+        self.assertEqual((low, high), (0.0, 0.0))
+
+        data[2]["close"] = 102.5
+        valid, low, high = _order_block_zone(data, 0, 2, True)
+        self.assertTrue(valid)
+        self.assertEqual((low, high), (98.0, 100.0))
 
     def test_intrabar_stop_precedes_sell_signal_at_next_open(self):
         frame = pd.DataFrame({
