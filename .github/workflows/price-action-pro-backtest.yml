@@ -43,6 +43,8 @@ jobs:
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: experiment/price-action-pro-v1-20261210
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
