@@ -11,7 +11,7 @@ The rule translation draws on concepts discussed in Al Brooks' *Reading Price Ch
 3. **BOS / CHoCH:** a later candle must close beyond the opposing swing that existed before the sweep.
 4. **Displacement:** the structure-break candle must have a directional body of at least 1.20 ATR and close near its directional extreme.
 5. **Pullback:** within 8 closed 1H candles after displacement, price must revisit the valid FVG and/or last opposing-candle zone and close back in the setup direction.
-6. **FVG / order block:** these define possible pullback zones and contribute quality evidence; neither is a standalone entry.
+6. **FVG / order block:** each zone is validated and tested independently. The gap between separated FVG and OB zones is never treated as a valid zone. An OB is accepted only when the nearest opposing candle before displacement is actually broken by the displacement close; neither zone is a standalone entry.
 7. **Equal highs/lows:** confirmed swing levels within 0.15 ATR form a liquidity pool and add a score point.
 8. **Premium/discount:** location in the appropriate half of the recent dealing range adds a score point; it is not a mandatory trend-direction gate.
 9. **Candle behavior:** a strong close or rejection wick adds evidence; candle names alone never trigger a trade.
@@ -26,7 +26,7 @@ The signal engine returns research candidates from closed candles. The historica
 
 ## Validation and replay
 - Isolated unit tests and compile checks run on branch pushes and PR changes.
-- The test suite checks closed-pivot confirmation/no-lookahead, OHLCV validation, ATR/pivot parity, equal-liquidity evidence, candle evidence, and shared thresholds between engine and replay.
+- The test suite checks closed-pivot confirmation/no-lookahead, OHLCV validation, ATR/pivot parity, separate FVG/OB zone touches, rejection of false zones between separated zones, displacement validation for OBs, equal-liquidity evidence, candle evidence, and shared thresholds between engine and replay.
 - The historical replay is a separate, **manual-only** workflow. It does not run automatically on branch pushes.
 - Safe workflow defaults are a 30-day window and 30 symbols. Longer windows (including 180 days) require a deliberate manual selection; no 180-day replay is triggered by code updates.
 - Replay costs default to 10 bps fee and 5 bps slippage per side, with one shared $1,000 Spot ledger and one concurrent position.
