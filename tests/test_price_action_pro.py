@@ -92,13 +92,13 @@ class PriceActionProTests(unittest.TestCase):
         data = [
             {"open": 100.0, "high": 101.0, "low": 99.0, "close": 99.5, "volume": 100.0},
             {"open": 99.5, "high": 100.0, "low": 98.0, "close": 98.5, "volume": 100.0},
-            {"open": 98.5, "high": 102.0, "low": 98.0, "close": 101.5, "volume": 100.0},
+            {"open": 98.5, "high": 102.0, "low": 98.0, "close": 99.8, "volume": 100.0},
         ]
         valid, low, high = _order_block_zone(data, 0, 2, True)
         self.assertFalse(valid)
         self.assertEqual((low, high), (0.0, 0.0))
 
-        data[2]["close"] = 102.5
+        data[2]["close"] = 100.5
         valid, low, high = _order_block_zone(data, 0, 2, True)
         self.assertTrue(valid)
         self.assertEqual((low, high), (98.0, 100.0))
