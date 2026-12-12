@@ -145,6 +145,12 @@ def resample_context(d,rule):
     # Only completed context bars; timestamp denotes their open.
     return z.reset_index()
 
+def completed_context_index(context, decision_open, duration):
+    """Last context candle fully closed before the 1H decision candle opens."""
+    return int(context.open_time.searchsorted(
+        decision_open-pd.Timedelta(duration),side="right"
+    ))-1
+
 def volume_ratio(d,i):
     if i<20:return 0.0
     baseline=float(d.volume.iloc[i-20:i].median())
@@ -255,8 +261,8 @@ def main():
                 ts=d.open_time.iloc[i]
                 # Conservative HTF availability: include only context bars
                 # fully closed before this 1H decision candle began.
-                ix4=int(h4.open_time.searchsorted(ts-pd.Timedelta(hours=4),side="right"))-1
-                ix1=int(d1.open_time.searchsorted(ts-pd.Timedelta(days=1),side="right"))-1
+                ix4=completed_context_index(h4,ts,"4h")
+                ix1=completed_context_index(d1,ts,"1d")
                 setup=setup_at(symbol,bars_1h,bars_4h[:ix4+1],bars_1d[:ix1+1],i)
                 if not setup: continue
                 key=(setup["side"],setup["sweep_index"],setup["choch_index"])
