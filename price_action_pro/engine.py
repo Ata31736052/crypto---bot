@@ -194,7 +194,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             if structure and displacement:
                 confirm_i = k
                 break
-        if confirm_i is None:
+        if confirm_i is None or current_i - confirm_i > CONFIG["pullback_window"]:
             continue
 
         confirm = data[confirm_i]
