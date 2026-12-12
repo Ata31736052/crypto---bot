@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - "price_action_pro/**"
+      - "scripts/price_action_pro_backtest.py"
       - "tests/test_price_action_pro.py"
+      - ".github/workflows/price-action-pro-backtest.yml"
       - ".github/workflows/price-action-pro-tests.yml"
   push:
     branches:
