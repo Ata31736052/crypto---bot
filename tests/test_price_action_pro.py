@@ -7,7 +7,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import price_action_pro_backtest as replay
 
-from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before
+from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before, _zone_bounds
 from price_action_pro.config import CONFIG
 
 
@@ -52,6 +52,40 @@ class PriceActionProTests(unittest.TestCase):
             actual = _swings_confirmed_before(swings, sweep_i)
             expected = confirmed_swings(data[:sweep_i + 1])
             self.assertEqual(actual, (expected["highs"], expected["lows"]))
+
+    def test_valid_fvg_zone_does_not_expand_to_invalid_zone(self):
+        self.assertEqual(_zone_bounds(100, 102, 80, 90, True, False), (100, 102))
+        self.assertEqual(_zone_bounds(100, 102, 80, 90, False, True), (80, 90))
+        self.assertEqual(_zone_bounds(100, 102, 80, 90, True, True), (80, 102))
+        self.assertEqual(_zone_bounds(100, 102, 80, 90, False, False), (0.0, 0.0))
+
+    def test_intrabar_stop_precedes_sell_signal_at_next_open(self):
+        frame = pd.DataFrame({
+            "open": [100.0, 100.0, 101.0],
+            "high": [101.0, 110.0, 102.0],
+            "low": [99.0, 94.0, 100.0],
+            "close": [100.0, 105.0, 101.0],
+        })
+        _, _, reason, tp1, exit_index = replay.simulate_trade(
+            "ETHUSDT", 100.0, 95.0, 1, frame, {1}, 1.0
+        )
+        self.assertEqual(reason, "STOP")
+        self.assertFalse(tp1)
+        self.assertEqual(exit_index, 1)
+
+    def test_partial_take_profit_precedes_next_open_sell_exit(self):
+        frame = pd.DataFrame({
+            "open": [100.0, 100.0, 105.0],
+            "high": [101.0, 110.0, 106.0],
+            "low": [99.0, 99.0, 104.0],
+            "close": [100.0, 108.0, 105.0],
+        })
+        _, _, reason, tp1, exit_index = replay.simulate_trade(
+            "ETHUSDT", 100.0, 95.0, 1, frame, {1}, 1.0
+        )
+        self.assertEqual(reason, "PRICE_ACTION_SELL")
+        self.assertTrue(tp1)
+        self.assertEqual(exit_index, 2)
 
     def test_replay_setup_delegates_to_canonical_engine(self):
         candidate = {
