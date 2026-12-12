@@ -251,10 +251,13 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             "volume_expansion": volume_ok,
             "higher_timeframe_alignment": aligned,
         }
-        if not touched or not reclaimed or not location_ok or not volume_ok:
+        # Pullback/reclaim is a setup requirement. Premium/discount, volume and HTF
+        # context are scored as corroboration, not hard gates that suppress reversals.
+        if not touched or not reclaimed:
             continue
 
         score = 2 + 2 + 1 + int(fvg) + int(order_block) + int(equal_pool)
+        score += int(location_ok)
         score += int(candle and CONFIG["allow_candle_pattern_bonus"])
         score += int(volume_ok and CONFIG["allow_volume_bonus"])
         score += min(aligned, 2) if CONFIG["htf_alignment_is_bonus"] else 0
