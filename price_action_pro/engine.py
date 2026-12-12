@@ -125,16 +125,25 @@ def _equal_liquidity_pool(swings: dict[str, list[tuple[int, float]]], bullish: b
                for i in range(len(values)) for j in range(i + 1, len(values)))
 
 
-def _zone_bounds(fvg_low: float, fvg_high: float, ob_low: float, ob_high: float,
-                 has_fvg: bool, has_order_block: bool) -> tuple[float, float]:
-    """Combine only zones that actually passed their own validity checks."""
-    if has_fvg and has_order_block:
-        return min(fvg_low, ob_low), max(fvg_high, ob_high)
-    if has_fvg:
-        return fvg_low, fvg_high
-    if has_order_block:
-        return ob_low, ob_high
-    return 0.0, 0.0
+def _pullback_zone_reclaim(bar: dict[str, float], bullish: bool,
+                           fvg_low: float, fvg_high: float,
+                           ob_low: float, ob_high: float,
+                           has_fvg: bool, has_order_block: bool) -> tuple[bool, bool, tuple[str, ...]]:
+    """Test FVG and OB as separate price zones; never fill the gap between them."""
+    zones = []
+    if has_fvg and fvg_high > fvg_low:
+        zones.append(("FVG", fvg_low, fvg_high))
+    if has_order_block and ob_high > ob_low:
+        zones.append(("OB", ob_low, ob_high))
+    touched = []
+    for name, low, high in zones:
+        intersects = bar["low"] <= high and bar["high"] >= low
+        directional_close = (bar["close"] > bar["open"] and bar["close"] > (low + high) / 2) if bullish else (
+            bar["close"] < bar["open"] and bar["close"] < (low + high) / 2
+        )
+        if intersects:
+            touched.append((name, directional_close))
+    return bool(touched), any(reclaimed for _, reclaimed in touched), tuple(name for name, _ in touched)
 
 
 def _order_block_reclaim(data: list[dict[str, float]], bullish: bool) -> bool:
@@ -238,22 +247,18 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         order_block = bool(opposing_candles)
         if bullish:
             ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
-            zone_low, zone_high = _zone_bounds(
-                fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
+            touched, reclaimed, touched_zones = _pullback_zone_reclaim(
+                bar, True, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
             )
-            touched = bool(fvg or order_block) and bar["low"] <= zone_high and bar["high"] >= zone_low
-            reclaimed = bar["close"] > bar["open"] and bar["close"] > (zone_low + zone_high) / 2 if touched else False
             stop = sweep_bar["low"] - _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
             midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
             location_ok = bar["close"] <= midpoint
             htf_direction = "BULL"
         else:
             ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
-            zone_low, zone_high = _zone_bounds(
-                fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
+            touched, reclaimed, touched_zones = _pullback_zone_reclaim(
+                bar, False, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
             )
-            touched = bool(fvg or order_block) and bar["high"] >= zone_low and bar["low"] <= zone_high
-            reclaimed = bar["close"] < bar["open"] and bar["close"] < (zone_low + zone_high) / 2 if touched else False
             stop = sweep_bar["high"] + _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
             midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
             location_ok = bar["close"] >= midpoint
@@ -273,6 +278,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             "fair_value_gap": fvg,
             "order_block": order_block,
             "pullback_reclaim": bool(touched and reclaimed),
+            "pullback_zones_touched": list(touched_zones),
             "premium_discount_location": location_ok,
             "reversal_candle": candle,
             "volume_expansion": volume_ok,
