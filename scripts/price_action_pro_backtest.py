@@ -8,6 +8,7 @@ import requests
 import pandas as pd
 import numpy as np
 from price_action_pro.config import CONFIG
+from price_action_pro.engine import analyze
 
 BASE=os.getenv("BINANCE_DATA_URL","https://data-api.binance.vision")
 DAYS=max(30,min(365,int(os.getenv("PA_DAYS") or "30")))
@@ -168,98 +169,25 @@ def candle_pattern_evidence(row, bullish):
         pin=(h-max(o,c))>=max(body*2,.35*span) and close_location<=.40
     return strong or pin
 
-def setup_at(d,i,bias4,bias1d):
-    """Sweep -> later CHoCH/displacement -> later pullback into FVG/OB."""
-    atr=atr_at(d,i)
-    if atr<=0 or i<MINIMUM_BARS:return None
-    highs,lows=pivots_before(d,i)
-    if len(highs)<2 or len(lows)<2:return None
-    current=d.iloc[i]
-    vr=volume_ratio(d,i)
-    # Search for a recent sweep that occurred before the current confirmation candle.
-    for side in ("BUY","SELL"):
-        bullish=side=="BUY"
-        for sweep_i in range(i-2,max(20,i-SWEEP_WINDOW-1),-1):
-            sh,sl=pivots_before(d,sweep_i)
-            pool=sl[-3:] if bullish else sh[-3:]
-            if not pool: continue
-            liquidity=min(x[1] for x in pool) if bullish else max(x[1] for x in pool)
-            sw=d.iloc[sweep_i]
-            swept=(float(sw.low)<liquidity and float(sw.close)>liquidity) if bullish else (float(sw.high)>liquidity and float(sw.close)<liquidity)
-            if not swept: continue
-            # The CHoCH level is the latest opposing pivot confirmed BEFORE the sweep.
-            if bullish:
-                opposing=[x for x in sh if x[0]<sweep_i]
-                if not opposing: continue
-                choch_level=opposing[-1][1]
-            else:
-                opposing=[x for x in sl if x[0]<sweep_i]
-                if not opposing: continue
-                choch_level=opposing[-1][1]
-            # Require a later close-confirmed structure break with displacement.
-            confirm_i=None
-            for k in range(sweep_i+1,i+1):
-                b=d.iloc[k]; span=float(b.high-b.low)
-                body=abs(float(b.close-b.open))
-                loc=(float(b.close-b.low)/span) if span>0 else .5
-                broke=float(b.close)>choch_level if bullish else float(b.close)<choch_level
-                displaced=body>=atr_at(d,k)*1.2 and (float(b.close)>float(b.open) and loc>=.70 if bullish else float(b.close)<float(b.open) and loc<=.30)
-                if broke and displaced:
-                    confirm_i=k; break
-            if confirm_i is None or i<=confirm_i or i-confirm_i>PULLBACK_WINDOW: continue
-            # Pullback must revisit the displacement FVG or last opposing candle zone
-            # and close back in trade direction. Entry is next candle OPEN.
-            conf=d.iloc[confirm_i]
-            prior=d.iloc[max(0,confirm_i-2)]
-            if bullish:
-                fvg_low=float(prior.high); fvg_high=float(conf.low)
-                fvg_ok=fvg_high>fvg_low and (fvg_high-fvg_low)>=atr*MIN_FVG_ATR_FRACTION
-                opposing_candles=[d.iloc[k] for k in range(max(sweep_i,confirm_i-30),confirm_i) if float(d.open.iloc[k])>float(d.close.iloc[k])]
-                ob_low=float(opposing_candles[-1].low) if opposing_candles else fvg_low
-                ob_high=float(opposing_candles[-1].high) if opposing_candles else fvg_high
-                if fvg_ok and opposing_candles:
-                    zone_low=min(fvg_low,ob_low); zone_high=max(fvg_high,ob_high)
-                elif fvg_ok:
-                    zone_low,zone_high=fvg_low,fvg_high
-                elif opposing_candles:
-                    zone_low,zone_high=ob_low,ob_high
-                else:
-                    zone_low=zone_high=0.0
-                touched=(float(current.low)<=zone_high and float(current.high)>=zone_low) if (fvg_ok or opposing_candles) else False
-                reclaimed=float(current.close)>float(current.open) and float(current.close)>(zone_low+zone_high)/2
-                stop=float(sw.low)-.15*atr_at(d,sweep_i)
-                location_ok=float(current.close)<=(max(float(x[1]) for x in highs[-3:])+min(float(x[1]) for x in lows[-3:]))/2
-                htf_direction="BULL"
-            else:
-                fvg_low=float(conf.high); fvg_high=float(prior.low)
-                fvg_ok=fvg_high>fvg_low and (fvg_high-fvg_low)>=atr*MIN_FVG_ATR_FRACTION
-                opposing_candles=[d.iloc[k] for k in range(max(sweep_i,confirm_i-30),confirm_i) if float(d.open.iloc[k])<float(d.close.iloc[k])]
-                ob_low=float(opposing_candles[-1].low) if opposing_candles else fvg_low
-                ob_high=float(opposing_candles[-1].high) if opposing_candles else fvg_high
-                zone_low=min(fvg_low,ob_low); zone_high=max(fvg_high,ob_high)
-                touched=(float(current.high)>=zone_low and float(current.low)<=zone_high) if (fvg_ok or opposing_candles) else False
-                reclaimed=float(current.close)<float(current.open) and float(current.close)<(zone_low+zone_high)/2
-                stop=float(sw.high)+.15*atr_at(d,sweep_i)
-                location_ok=float(current.close)>=(max(float(x[1]) for x in highs[-3:])+min(float(x[1]) for x in lows[-3:]))/2
-                htf_direction="BEAR"
-            entry=float(current.close)
-            risk=entry-stop if bullish else stop-entry
-            stop_pct=risk/entry*100 if entry>0 else 999
-            if not touched or not reclaimed: continue
-            if not MIN_STOP_PCT<=stop_pct<=MAX_STOP_PCT: continue
-            obstacles=[float(x[1]) for x in (highs if bullish else lows)]
-            obstacle=min((x for x in obstacles if x>entry),default=None) if bullish else max((x for x in obstacles if x<entry),default=None)
-            if obstacle is not None:
-                room_r=(obstacle-entry)/risk if bullish else (entry-obstacle)/risk
-                if room_r<MIN_ROOM_R: continue
-            aligned=sum(1 for bias in (bias4,bias1d) if bias==htf_direction)
-            equal_pool=equal_liquidity_pool(lows if bullish else highs,atr)
-            candle_ok=candle_pattern_evidence(current,bullish)
-            volume_ok=vr>=MIN_VOL_RATIO
-            score=5+int(fvg_ok)+int(bool(opposing_candles))+int(equal_pool)+int(candle_ok)+int(volume_ok)+int(location_ok)+aligned
-            if score<MIN_SCORE: continue
-            return {"side":side,"stop":stop,"score":score,"sweep_index":sweep_i,"choch_index":confirm_i,"volume_ratio":vr,"bias4":bias4,"bias1d":bias1d,"fvg":fvg_ok,"order_block":bool(opposing_candles)}
-    return None
+def setup_at(symbol,bars_1h,bars_4h,bars_1d,i):
+    """Use the canonical production-independent signal engine for every replay bar."""
+    candidate=analyze(symbol,bars_1h[:i+1],bars_4h,bars_1d)
+    if candidate is None:
+        return None
+    htf=candidate["htf_bias"]
+    return {
+        "side":candidate["side"],
+        "stop":candidate["stop_loss"],
+        "score":candidate["score"],
+        "sweep_index":candidate["sweep_index"],
+        "choch_index":candidate["choch_index"],
+        "volume_ratio":candidate["volume_ratio"],
+        "bias4":htf["4h"],
+        "bias1d":htf["1d"],
+        "fvg":candidate["evidence"]["fair_value_gap"],
+        "order_block":candidate["evidence"]["order_block"],
+        "signal_close":candidate["signal_close"],
+    }
 
 def simulate_trade(symbol,entry,stop,after,df,sell_signal_indices,qty):
     """Long-only Spot trade; bearish PA signal closes inventory, never opens a short."""
@@ -316,15 +244,20 @@ def main():
             if len(d)<DAYS*24+200:
                 errors.append({"symbol":symbol,"error":"insufficient_history","bars":len(d)}); continue
             h4=resample_context(d,"4h"); d1=resample_context(d,"1D")
+            # Convert once; the canonical engine receives only candles available
+            # at each decision point, never a future slice.
+            bars_1h=d[["open","high","low","close","volume"]].to_dict("records")
+            bars_4h=h4[["open","high","low","close","volume"]].to_dict("records")
+            bars_1d=d1[["open","high","low","close","volume"]].to_dict("records")
             first=int(d.open_time.searchsorted(cutoff))
             sells=set(); seen=set()
             for i in range(max(first,MINIMUM_BARS),len(d)-1):
                 ts=d.open_time.iloc[i]
-                ix4=int(h4.open_time.searchsorted(ts,side="left"))-1
-                ix1=int(d1.open_time.searchsorted(ts,side="left"))-1
-                b4=market_bias(h4,ix4) if ix4>=MINIMUM_BARS else "NEUTRAL"
-                b1=market_bias(d1,ix1) if ix1>=MINIMUM_BARS else "NEUTRAL"
-                setup=setup_at(d,i,b4,b1)
+                # Conservative HTF availability: include only context bars
+                # fully closed before this 1H decision candle began.
+                ix4=int(h4.open_time.searchsorted(ts-pd.Timedelta(hours=4),side="right"))-1
+                ix1=int(d1.open_time.searchsorted(ts-pd.Timedelta(days=1),side="right"))-1
+                setup=setup_at(symbol,bars_1h,bars_4h[:ix4+1],bars_1d[:ix1+1],i)
                 if not setup: continue
                 key=(setup["side"],setup["sweep_index"],setup["choch_index"])
                 if key in seen: continue
