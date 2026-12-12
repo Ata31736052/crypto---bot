@@ -252,10 +252,10 @@ class PriceActionProTests(unittest.TestCase):
         # that breaks the pre-sweep opposing swing, followed by an FVG reclaim.
         data[90] = {"open": 100.2, "high": 100.8, "low": 99.9, "close": 100.5, "volume": 100.0}
         data[91] = {"open": 102.0, "high": 103.0, "low": 101.0, "close": 102.5, "volume": 100.0}
-        data[93] = {"open": 104.0, "high": 107.0, "low": 106.0, "close": 106.5, "volume": 100.0}
-        data[99] = {"open": 105.7, "high": 106.5, "low": 105.5, "close": 106.1, "volume": 150.0}
+        data[93] = {"open": 104.0, "high": 107.0, "low": 104.0, "close": 106.5, "volume": 100.0}
+        data[99] = {"open": 103.2, "high": 104.5, "low": 103.1, "close": 104.2, "volume": 150.0}
         swings = {
-            "highs": [(70, 104.0), (88, 105.0)],
+            "highs": [(70, 102.0), (88, 103.0)],
             "lows": [(80, 100.0), (85, 100.1)],
         }
         with (
