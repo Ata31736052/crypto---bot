@@ -125,6 +125,18 @@ def _equal_liquidity_pool(swings: dict[str, list[tuple[int, float]]], bullish: b
                for i in range(len(values)) for j in range(i + 1, len(values)))
 
 
+def _zone_bounds(fvg_low: float, fvg_high: float, ob_low: float, ob_high: float,
+                 has_fvg: bool, has_order_block: bool) -> tuple[float, float]:
+    """Combine only zones that actually passed their own validity checks."""
+    if has_fvg and has_order_block:
+        return min(fvg_low, ob_low), max(fvg_high, ob_high)
+    if has_fvg:
+        return fvg_low, fvg_high
+    if has_order_block:
+        return ob_low, ob_high
+    return 0.0, 0.0
+
+
 def _order_block_reclaim(data: list[dict[str, float]], bullish: bool) -> bool:
     """A simple last-opposing-candle zone reclaimed by the displacement close."""
     lookback = CONFIG["order_block_lookback"]
@@ -226,14 +238,9 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         order_block = bool(opposing_candles)
         if bullish:
             ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
-            if fvg and order_block:
-                zone_low, zone_high = min(fvg_low, ob_low), max(fvg_high, ob_high)
-            elif fvg:
-                zone_low, zone_high = fvg_low, fvg_high
-            elif order_block:
-                zone_low, zone_high = ob_low, ob_high
-            else:
-                zone_low, zone_high = 0.0, 0.0
+            zone_low, zone_high = _zone_bounds(
+                fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
+            )
             touched = bool(fvg or order_block) and bar["low"] <= zone_high and bar["high"] >= zone_low
             reclaimed = bar["close"] > bar["open"] and bar["close"] > (zone_low + zone_high) / 2 if touched else False
             stop = sweep_bar["low"] - _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
@@ -242,7 +249,9 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             htf_direction = "BULL"
         else:
             ob_low, ob_high = (opposing_candles[-1]["low"], opposing_candles[-1]["high"]) if order_block else (fvg_low, fvg_high)
-            zone_low, zone_high = (min(fvg_low, ob_low), max(fvg_high, ob_high)) if fvg or order_block else (0.0, 0.0)
+            zone_low, zone_high = _zone_bounds(
+                fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
+            )
             touched = bool(fvg or order_block) and bar["high"] >= zone_low and bar["low"] <= zone_high
             reclaimed = bar["close"] < bar["open"] and bar["close"] < (zone_low + zone_high) / 2 if touched else False
             stop = sweep_bar["high"] + _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
