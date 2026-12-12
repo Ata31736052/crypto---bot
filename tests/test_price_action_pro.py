@@ -44,6 +44,14 @@ class PriceActionProTests(unittest.TestCase):
         self.assertNotIn((3, data[3]["high"]), before_confirmation["highs"])
         self.assertIn((3, data[3]["high"]), after_confirmation["highs"])
 
+    def test_replay_uses_shared_engine_thresholds(self):
+        self.assertEqual(replay.SWEEP_WINDOW, CONFIG["sweep_lookback"])
+        self.assertEqual(replay.PULLBACK_WINDOW, CONFIG["pullback_window"])
+        self.assertEqual(replay.MIN_VOL_RATIO, CONFIG["minimum_volume_ratio"])
+        self.assertEqual(replay.MIN_SCORE, CONFIG["minimum_score"])
+        self.assertEqual(replay.TP1_R, CONFIG["tp1_r"])
+        self.assertEqual(replay.TP2_R, CONFIG["tp2_r"])
+
     def test_htf_alignment_is_configured_as_bonus(self):
         self.assertTrue(CONFIG["htf_alignment_is_bonus"])
 
