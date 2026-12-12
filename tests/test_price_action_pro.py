@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 import sys
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import price_action_pro_backtest as replay
 
-from price_action_pro.engine import analyze, confirmed_swings, validate_bars
+from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before
 from price_action_pro.config import CONFIG
 
 
@@ -43,6 +44,47 @@ class PriceActionProTests(unittest.TestCase):
         after_confirmation = confirmed_swings(data[:6], left=2, right=2)
         self.assertNotIn((3, data[3]["high"]), before_confirmation["highs"])
         self.assertIn((3, data[3]["high"]), after_confirmation["highs"])
+
+    def test_engine_sweep_pivots_match_prefix_reference(self):
+        data = bars_from([100 + ((i * 17) % 23) - 11 for i in range(180)])
+        swings = confirmed_swings(data)
+        for sweep_i in range(30, len(data)):
+            actual = _swings_confirmed_before(swings, sweep_i)
+            expected = confirmed_swings(data[:sweep_i + 1])
+            self.assertEqual(actual, (expected["highs"], expected["lows"]))
+
+    def test_replay_setup_delegates_to_canonical_engine(self):
+        candidate = {
+            "side": "BUY", "stop_loss": 95.0, "score": 9,
+            "sweep_index": 90, "choch_index": 94, "volume_ratio": 1.5,
+            "htf_bias": {"4h": "BULL", "1d": "NEUTRAL"},
+            "evidence": {"fair_value_gap": True, "order_block": False},
+            "signal_close": 100.0,
+        }
+        with patch.object(replay, "analyze", return_value=candidate) as mocked:
+            result = replay.setup_at("ETHUSDT", bars_from([100.0] * 100), [], [], 99)
+        mocked.assert_called_once()
+        self.assertEqual(result["side"], "BUY")
+        self.assertEqual(result["stop"], 95.0)
+        self.assertEqual(result["bias4"], "BULL")
+        self.assertEqual(result["signal_close"], 100.0)
+
+    def test_higher_timeframe_context_excludes_unclosed_bar(self):
+        frame = pd.DataFrame({
+            "open_time": pd.to_datetime([
+                "2026-12-01T00:00:00Z",
+                "2026-12-01T04:00:00Z",
+                "2026-12-01T08:00:00Z",
+            ], utc=True)
+        })
+        self.assertEqual(
+            replay.completed_context_index(frame, pd.Timestamp("2026-12-01T03:00:00Z"), "4h"),
+            -1,
+        )
+        self.assertEqual(
+            replay.completed_context_index(frame, pd.Timestamp("2026-12-01T04:00:00Z"), "4h"),
+            0,
+        )
 
     def test_replay_uses_shared_engine_thresholds(self):
         self.assertEqual(replay.SWEEP_WINDOW, CONFIG["sweep_lookback"])
