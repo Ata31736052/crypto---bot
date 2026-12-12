@@ -7,7 +7,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import price_action_pro_backtest as replay
 
-from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before, _pullback_zone_reclaim, _order_block_zone
+from price_action_pro.engine import analyze, confirmed_swings, validate_bars, _swings_confirmed_before, _pullback_zone_reclaim, _order_block_zone, _opposing_swing_before
 from price_action_pro.config import CONFIG
 
 
@@ -52,6 +52,16 @@ class PriceActionProTests(unittest.TestCase):
             actual = _swings_confirmed_before(swings, sweep_i)
             expected = confirmed_swings(data[:sweep_i + 1])
             self.assertEqual(actual, (expected["highs"], expected["lows"]))
+
+    def test_choch_uses_latest_opposing_swing_inside_structure_lookback(self):
+        swings = {
+            "highs": [(5, 120.0), (35, 115.0), (48, 110.0)],
+            "lows": [(8, 90.0), (38, 95.0), (49, 97.0)],
+        }
+        with patch.dict(CONFIG, {"structure_lookback": 30}):
+            self.assertEqual(_opposing_swing_before(swings, 50, True), (48, 110.0))
+            self.assertIsNone(_opposing_swing_before(swings, 34, True))
+            self.assertEqual(_opposing_swing_before(swings, 50, False), (49, 97.0))
 
     def test_separated_fvg_and_ob_do_not_create_a_false_zone_between_them(self):
         gap_bar = {"open": 94.0, "high": 96.0, "low": 93.5, "close": 95.5, "volume": 100.0}
