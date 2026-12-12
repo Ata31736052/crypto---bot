@@ -24,6 +24,7 @@ ATR_N=14
 SWEEP_WINDOW=12
 PULLBACK_WINDOW=8
 MIN_VOL_RATIO=1.20
+MIN_FVG_ATR_FRACTION=.05
 MIN_SCORE=7
 EQUAL_LEVEL_TOLERANCE_ATR=.15
 MIN_STOP_PCT=.20
@@ -208,11 +209,18 @@ def setup_at(d,i,bias4,bias1d):
             prior=d.iloc[max(0,confirm_i-2)]
             if bullish:
                 fvg_low=float(prior.high); fvg_high=float(conf.low)
-                fvg_ok=fvg_high>fvg_low and (fvg_high-fvg_low)>=atr*.05
+                fvg_ok=fvg_high>fvg_low and (fvg_high-fvg_low)>=atr*MIN_FVG_ATR_FRACTION
                 opposing_candles=[d.iloc[k] for k in range(max(sweep_i,confirm_i-30),confirm_i) if float(d.open.iloc[k])>float(d.close.iloc[k])]
                 ob_low=float(opposing_candles[-1].low) if opposing_candles else fvg_low
                 ob_high=float(opposing_candles[-1].high) if opposing_candles else fvg_high
-                zone_low=min(fvg_low,ob_low); zone_high=max(fvg_high,ob_high)
+                if fvg_ok and opposing_candles:
+                    zone_low=min(fvg_low,ob_low); zone_high=max(fvg_high,ob_high)
+                elif fvg_ok:
+                    zone_low,zone_high=fvg_low,fvg_high
+                elif opposing_candles:
+                    zone_low,zone_high=ob_low,ob_high
+                else:
+                    zone_low=zone_high=0.0
                 touched=(float(current.low)<=zone_high and float(current.high)>=zone_low) if (fvg_ok or opposing_candles) else False
                 reclaimed=float(current.close)>float(current.open) and float(current.close)>(zone_low+zone_high)/2
                 stop=float(sw.low)-.15*atr_at(d,sweep_i)
@@ -220,7 +228,7 @@ def setup_at(d,i,bias4,bias1d):
                 htf_direction="BULL"
             else:
                 fvg_low=float(conf.high); fvg_high=float(prior.low)
-                fvg_ok=fvg_high>fvg_low
+                fvg_ok=fvg_high>fvg_low and (fvg_high-fvg_low)>=atr*MIN_FVG_ATR_FRACTION
                 opposing_candles=[d.iloc[k] for k in range(max(sweep_i,confirm_i-30),confirm_i) if float(d.open.iloc[k])<float(d.close.iloc[k])]
                 ob_low=float(opposing_candles[-1].low) if opposing_candles else fvg_low
                 ob_high=float(opposing_candles[-1].high) if opposing_candles else fvg_high
