@@ -24,6 +24,8 @@ ATR_N=14
 SWEEP_WINDOW=12
 PULLBACK_WINDOW=8
 MIN_VOL_RATIO=1.20
+MIN_SCORE=7
+EQUAL_LEVEL_TOLERANCE_ATR=.15
 MIN_STOP_PCT=.20
 MAX_STOP_PCT=6.0
 TP1_R=1.8
@@ -142,6 +144,25 @@ def volume_ratio(d,i):
     baseline=float(d.volume.iloc[i-20:i].median())
     return float(d.volume.iloc[i])/baseline if baseline>0 else 0.0
 
+def equal_liquidity_pool(pivots, atr):
+    values=[float(x[1]) for x in pivots[-6:]]
+    tolerance=atr*EQUAL_LEVEL_TOLERANCE_ATR
+    return any(abs(values[a]-values[b])<=tolerance
+               for a in range(len(values)) for b in range(a+1,len(values)))
+
+def candle_pattern_evidence(row, bullish):
+    o,h,lo,c=map(float,(row.open,row.high,row.low,row.close))
+    span=h-lo
+    if span<=0:return False
+    body=abs(c-o); body_fraction=body/span; close_location=(c-lo)/span
+    if bullish:
+        strong=(c>o and body_fraction>=.55 and close_location>=.70)
+        pin=(min(o,c)-lo)>=max(body*2,.35*span) and close_location>=.60
+    else:
+        strong=(c<o and body_fraction>=.55 and close_location<=.30)
+        pin=(h-max(o,c))>=max(body*2,.35*span) and close_location<=.40
+    return strong or pin
+
 def setup_at(d,i,bias4,bias1d):
     """Sweep -> later CHoCH/displacement -> later pullback into FVG/OB."""
     atr=atr_at(d,i)
@@ -187,33 +208,44 @@ def setup_at(d,i,bias4,bias1d):
             prior=d.iloc[max(0,confirm_i-2)]
             if bullish:
                 fvg_low=float(prior.high); fvg_high=float(conf.low)
-                fvg_ok=fvg_high>fvg_low
+                fvg_ok=fvg_high>fvg_low and (fvg_high-fvg_low)>=atr*.05
                 opposing_candles=[d.iloc[k] for k in range(max(sweep_i,confirm_i-30),confirm_i) if float(d.open.iloc[k])>float(d.close.iloc[k])]
                 ob_low=float(opposing_candles[-1].low) if opposing_candles else fvg_low
                 ob_high=float(opposing_candles[-1].high) if opposing_candles else fvg_high
-                touched=(float(current.low)<=max(fvg_high,ob_high) and float(current.high)>=min(fvg_low,ob_low)) if (fvg_ok or opposing_candles) else False
-                reclaimed=float(current.close)>float(current.open) and float(current.close)>((ob_low+ob_high)/2 if opposing_candles else (fvg_low+fvg_high)/2)
+                zone_low=min(fvg_low,ob_low); zone_high=max(fvg_high,ob_high)
+                touched=(float(current.low)<=zone_high and float(current.high)>=zone_low) if (fvg_ok or opposing_candles) else False
+                reclaimed=float(current.close)>float(current.open) and float(current.close)>(zone_low+zone_high)/2
                 stop=float(sw.low)-.15*atr_at(d,sweep_i)
                 location_ok=float(current.close)<=(max(float(x[1]) for x in highs[-3:])+min(float(x[1]) for x in lows[-3:]))/2
-                htf_ok=(bias4 in ("BULL","NEUTRAL") and bias1d in ("BULL","NEUTRAL"))
+                htf_direction="BULL"
             else:
                 fvg_low=float(conf.high); fvg_high=float(prior.low)
                 fvg_ok=fvg_high>fvg_low
                 opposing_candles=[d.iloc[k] for k in range(max(sweep_i,confirm_i-30),confirm_i) if float(d.open.iloc[k])<float(d.close.iloc[k])]
                 ob_low=float(opposing_candles[-1].low) if opposing_candles else fvg_low
                 ob_high=float(opposing_candles[-1].high) if opposing_candles else fvg_high
-                touched=(float(current.high)>=min(fvg_low,ob_low) and float(current.low)<=max(fvg_high,ob_high)) if (fvg_ok or opposing_candles) else False
-                reclaimed=float(current.close)<float(current.open) and float(current.close)<((ob_low+ob_high)/2 if opposing_candles else (fvg_low+fvg_high)/2)
+                zone_low=min(fvg_low,ob_low); zone_high=max(fvg_high,ob_high)
+                touched=(float(current.high)>=zone_low and float(current.low)<=zone_high) if (fvg_ok or opposing_candles) else False
+                reclaimed=float(current.close)<float(current.open) and float(current.close)<(zone_low+zone_high)/2
                 stop=float(sw.high)+.15*atr_at(d,sweep_i)
                 location_ok=float(current.close)>=(max(float(x[1]) for x in highs[-3:])+min(float(x[1]) for x in lows[-3:]))/2
-                htf_ok=(bias4 in ("BEAR","NEUTRAL") and bias1d in ("BEAR","NEUTRAL"))
+                htf_direction="BEAR"
             entry=float(current.close)
             risk=entry-stop if bullish else stop-entry
             stop_pct=risk/entry*100 if entry>0 else 999
-            if not touched or not reclaimed or not location_ok or not htf_ok: continue
-            if not MIN_STOP_PCT<=stop_pct<=MAX_STOP_PCT or vr<MIN_VOL_RATIO: continue
-            score=5+int(fvg_ok)+int(bool(opposing_candles))+int(vr>=1.5)+int(bias4==("BULL" if bullish else "BEAR"))+int(bias1d==("BULL" if bullish else "BEAR"))
-            if score<7: continue
+            if not touched or not reclaimed: continue
+            if not MIN_STOP_PCT<=stop_pct<=MAX_STOP_PCT: continue
+            obstacles=[float(x[1]) for x in (highs if bullish else lows)]
+            obstacle=min((x for x in obstacles if x>entry),default=None) if bullish else max((x for x in obstacles if x<entry),default=None)
+            if obstacle is not None:
+                room_r=(obstacle-entry)/risk if bullish else (entry-obstacle)/risk
+                if room_r<1.80: continue
+            aligned=sum(1 for bias in (bias4,bias1d) if bias==htf_direction)
+            equal_pool=equal_liquidity_pool(lows if bullish else highs,atr)
+            candle_ok=candle_pattern_evidence(current,bullish)
+            volume_ok=vr>=MIN_VOL_RATIO
+            score=5+int(fvg_ok)+int(bool(opposing_candles))+int(equal_pool)+int(candle_ok)+int(volume_ok)+int(location_ok)+aligned
+            if score<MIN_SCORE: continue
             return {"side":side,"stop":stop,"score":score,"sweep_index":sweep_i,"choch_index":confirm_i,"volume_ratio":vr,"bias4":bias4,"bias1d":bias1d,"fvg":fvg_ok,"order_block":bool(opposing_candles)}
     return None
 
