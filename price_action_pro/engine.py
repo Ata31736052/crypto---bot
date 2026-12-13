@@ -194,18 +194,24 @@ def _opposing_swing_before(swings: dict[str, list[tuple[int, float]]], sweep_i: 
 
 
 def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, list[tuple[int, float]]],
-                   atr: float, context: tuple[str, str]) -> dict[str, Any] | None:
+                   atr: float, context: tuple[str, str], diagnostics: dict[str, int] | None = None) -> dict[str, Any] | None:
     """Evaluate the full sequence: sweep -> later CHoCH/displacement -> later pullback."""
     if atr <= 0 or len(data) < CONFIG["minimum_bars"]:
+        if diagnostics is not None: diagnostics["insufficient_bars_or_atr"] = diagnostics.get("insufficient_bars_or_atr", 0) + 1
         return None
     bullish = side == "BUY"
     current_i = len(data) - 1
     bar = data[current_i]
     highs, lows = swings["highs"], swings["lows"]
     if len(highs) < 2 or len(lows) < 2:
+        if diagnostics is not None: diagnostics["insufficient_confirmed_swings"] = diagnostics.get("insufficient_confirmed_swings", 0) + 1
         return None
 
     selected = None
+    saw_sweep = False
+    saw_opposing = False
+    saw_displacement = False
+    saw_zone_reclaim = False
     first_sweep = max(20, current_i - CONFIG["sweep_lookback"] - 1)
     # Search most recent sweep first, but only use pivots confirmed before that sweep.
     for sweep_i in range(current_i - 2, first_sweep - 1, -1):
@@ -222,12 +228,14 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         )
         if not swept:
             continue
+        saw_sweep = True
 
         opposing = _opposing_swing_before(
             {"highs": sh, "lows": sl}, sweep_i, bullish
         )
         if opposing is None:
             continue
+        saw_opposing = True
         choch_level = opposing[1]
         confirm_i = None
         for k in range(sweep_i + 1, current_i):
@@ -244,7 +252,10 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             if structure and displacement:
                 confirm_i = k
                 break
-        if confirm_i is None or current_i - confirm_i > CONFIG["pullback_window"]:
+        if confirm_i is None:
+            continue
+        saw_displacement = True
+        if current_i - confirm_i > CONFIG["pullback_window"]:
             continue
 
         confirm = data[confirm_i]
@@ -300,6 +311,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         # context are scored as corroboration, not hard gates that suppress reversals.
         if not touched or not reclaimed:
             continue
+        saw_zone_reclaim = True
 
         score = 2 + 2 + 1 + int(fvg) + int(order_block) + int(equal_pool)
         score += int(location_ok)
@@ -307,14 +319,17 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         score += int(volume_ok and CONFIG["allow_volume_bonus"])
         score += min(aligned, 2) if CONFIG["htf_alignment_is_bonus"] else 0
         if score < CONFIG["minimum_score"]:
+            if diagnostics is not None: diagnostics["score_below_minimum"] = diagnostics.get("score_below_minimum", 0) + 1
             continue
 
         entry = bar["close"]
         risk = entry - stop if bullish else stop - entry
         if risk <= 0:
+            if diagnostics is not None: diagnostics["invalid_risk"] = diagnostics.get("invalid_risk", 0) + 1
             continue
         stop_pct = risk / entry * 100.0
         if not CONFIG["minimum_stop_pct"] <= stop_pct <= CONFIG["maximum_stop_pct"]:
+            if diagnostics is not None: diagnostics["stop_distance_out_of_range"] = diagnostics.get("stop_distance_out_of_range", 0) + 1
             continue
         obstacles = [p for _, p in (highs if bullish else lows)]
         opposing_obstacle = min((p for p in obstacles if p > entry), default=None) if bullish else max(
@@ -323,6 +338,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         if opposing_obstacle is not None:
             room_r = (opposing_obstacle - entry) / risk if bullish else (entry - opposing_obstacle) / risk
             if room_r < CONFIG["minimum_room_to_obstacle_r"]:
+                if diagnostics is not None: diagnostics["insufficient_room_to_obstacle"] = diagnostics.get("insufficient_room_to_obstacle", 0) + 1
                 continue
         selected = {
             "symbol": "", "side": side, "timeframe": CONFIG["decision_timeframe"],
@@ -337,11 +353,16 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             "warning": "Research candidate only; not a guaranteed reversal or profitable trade.",
         }
         break
+    if diagnostics is not None and selected is None:
+        key = "no_liquidity_sweep" if not saw_sweep else "no_opposing_swing" if not saw_opposing else "no_displacement_after_sweep" if not saw_displacement else "no_pullback_reclaim" if not saw_zone_reclaim else "candidate_rejected_after_reclaim"
+        diagnostics[key] = diagnostics.get(key, 0) + 1
+    if diagnostics is not None and selected is not None:
+        diagnostics["candidate_accepted"] = diagnostics.get("candidate_accepted", 0) + 1
     return selected
 
 def analyze(symbol: str, candles_1h: Iterable[dict[str, Any]],
             candles_4h: Iterable[dict[str, Any]] = (),
-            candles_1d: Iterable[dict[str, Any]] = ()) -> dict[str, Any] | None:
+            candles_1d: Iterable[dict[str, Any]] = (), diagnostics: dict[str, int] | None = None) -> dict[str, Any] | None:
     """Return the highest-scoring closed-candle BUY/SELL candidate, else None.
 
     SELL means a Spot inventory exit/distribution alert; this engine never shorts.
@@ -359,7 +380,7 @@ def analyze(symbol: str, candles_1h: Iterable[dict[str, Any]],
     swings = confirmed_swings(data, CONFIG["pivot_left"], CONFIG["pivot_right"])
     candidates = []
     for side in ("BUY", "SELL"):
-        candidate = _evaluate_side(data, side, swings, atr, context)
+        candidate = _evaluate_side(data, side, swings, atr, context, diagnostics)
         if candidate:
             candidate["symbol"] = symbol.upper()
             candidates.append(candidate)
