@@ -175,9 +175,9 @@ def candle_pattern_evidence(row, bullish):
         pin=(h-max(o,c))>=max(body*2,.35*span) and close_location<=.40
     return strong or pin
 
-def setup_at(symbol,bars_1h,bars_4h,bars_1d,i):
-    """Use the canonical production-independent signal engine for every replay bar."""
-    candidate=analyze(symbol,bars_1h[:i+1],bars_4h,bars_1d)
+def setup_at(symbol,bars_1h,bars_4h,bars_1d,i,diagnostics=None):
+    """Use the canonical engine and optionally count rejected setup stages."""
+    candidate=analyze(symbol,bars_1h[:i+1],bars_4h,bars_1d,diagnostics=diagnostics)
     if candidate is None:
         return None
     htf=candidate["htf_bias"]
@@ -243,7 +243,7 @@ def main():
     symbols,tickers=universe()
     (OUT/"universe_snapshot.json").write_text(json.dumps({"captured_at":end.isoformat(),"symbols":symbols,"selection":"current top quote-volume USDT Spot universe; BTC excluded; survivorship bias applies"},indent=2))
     print(f"UNIVERSE symbols={len(symbols)} window={DAYS}d start={start.isoformat()} end={end.isoformat()}",flush=True)
-    datasets={}; events=[]; errors=[]; sell_alerts={}
+    datasets={}; events=[]; errors=[]; sell_alerts={}; gate_counts={}
     cutoff=pd.Timestamp(end-timedelta(days=DAYS))
     for n,symbol in enumerate(symbols,1):
         try:
@@ -264,7 +264,7 @@ def main():
                 # fully closed before this 1H decision candle began.
                 ix4=completed_context_index(h4,ts,"4h")
                 ix1=completed_context_index(d1,ts,"1d")
-                setup=setup_at(symbol,bars_1h,bars_4h[:ix4+1],bars_1d[:ix1+1],i)
+                setup=setup_at(symbol,bars_1h,bars_4h[:ix4+1],bars_1d[:ix1+1],i,gate_counts)
                 if not setup: continue
                 key=(setup["side"],setup["sweep_index"],setup["choch_index"])
                 if key in seen: continue
@@ -299,7 +299,7 @@ def main():
         trades.append({"symbol":symbol,"side":"BUY","signal_time":event["time"].isoformat(),"entry_time":d.open_time.iloc[i+1].isoformat(),"exit_time":exit_time.isoformat(),"entry":entry,"stop":stop,"qty":qty,"score":setup["score"],"volume_ratio":setup["volume_ratio"],"bias4h":setup["bias4"],"bias1d":setup["bias1d"],"sweep_time":d.open_time.iloc[setup["sweep_index"]].isoformat(),"choch_time":d.open_time.iloc[setup["choch_index"]].isoformat(),"pnl_net":pnl,"fees":fees,"exit_reason":reason,"tp1_hit":tp1,"equity_after":portfolio})
     wins=[t for t in trades if t["pnl_net"]>0]; losses=[t for t in trades if t["pnl_net"]<=0]
     gross_win=sum(t["pnl_net"] for t in wins); gross_loss=abs(sum(t["pnl_net"] for t in losses))
-    summary={"strategy":"Spot long-only sequential sweep-CHoCH-displacement-pullback; bearish PA used only as inventory exit","days":DAYS,"symbols_requested":len(symbols),"symbols_with_history":len(datasets),"buy_candidates":sum(1 for e in events if e["side"]=="BUY"),"sell_exit_candidates":sum(1 for e in events if e["side"]=="SELL"),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"price_action_sell_exit_count":sum(t["exit_reason"]=="PRICE_ACTION_SELL" for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"portfolio_model":"single concurrent Spot position; shared equity; events chronologically sorted","universe_selection":"current top-volume USDT Spot symbols, BTC excluded; survivorship bias","errors":errors,"caveat":"Research-only. Current-universe historical replay has survivorship bias; no short selling; no live performance claim."}
+    summary={"strategy":"Spot long-only sequential sweep-CHoCH-displacement-pullback; bearish PA used only as inventory exit","days":DAYS,"symbols_requested":len(symbols),"symbols_with_history":len(datasets),"buy_candidates":sum(1 for e in events if e["side"]=="BUY"),"sell_exit_candidates":sum(1 for e in events if e["side"]=="SELL"),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"price_action_sell_exit_count":sum(t["exit_reason"]=="PRICE_ACTION_SELL" for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"portfolio_model":"single concurrent Spot position; shared equity; events chronologically sorted","universe_selection":"current top-volume USDT Spot symbols, BTC excluded; survivorship bias","errors":errors,"diagnostic_gate_counts":gate_counts,"caveat":"Research-only. Current-universe historical replay has survivorship bias; no short selling; no live performance claim."}
     (OUT/"summary.json").write_text(json.dumps(summary,indent=2))
     pd.DataFrame(trades).to_csv(OUT/"trades.csv",index=False)
     (OUT/"errors.json").write_text(json.dumps(errors,indent=2))
