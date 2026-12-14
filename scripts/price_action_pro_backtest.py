@@ -10,6 +10,16 @@ import numpy as np
 from price_action_pro.config import CONFIG
 from price_action_pro.engine import analyze
 
+# Controlled research-only sensitivity inputs. Defaults preserve the validated strategy.
+PA_DISPLACEMENT_ATR=float(os.getenv("PA_DISPLACEMENT_ATR", str(CONFIG["displacement_atr_multiple"])))
+PA_SWEEP_LOOKBACK=int(os.getenv("PA_SWEEP_LOOKBACK", str(CONFIG["sweep_lookback"])))
+if not 0.70 <= PA_DISPLACEMENT_ATR <= 1.50:
+    raise ValueError("PA_DISPLACEMENT_ATR must be between 0.70 and 1.50")
+if not 10 <= PA_SWEEP_LOOKBACK <= 40:
+    raise ValueError("PA_SWEEP_LOOKBACK must be between 10 and 40")
+CONFIG["displacement_atr_multiple"]=PA_DISPLACEMENT_ATR
+CONFIG["sweep_lookback"]=PA_SWEEP_LOOKBACK
+
 BASE=os.getenv("BINANCE_DATA_URL","https://data-api.binance.vision")
 DAYS=max(30,min(365,int(os.getenv("PA_DAYS") or "30")))
 MAX_SYMBOLS=max(10,min(CONFIG["universe_max_symbols"],int(os.getenv("PA_MAX_SYMBOLS") or "30")))
@@ -299,7 +309,7 @@ def main():
         trades.append({"symbol":symbol,"side":"BUY","signal_time":event["time"].isoformat(),"entry_time":d.open_time.iloc[i+1].isoformat(),"exit_time":exit_time.isoformat(),"entry":entry,"stop":stop,"qty":qty,"score":setup["score"],"volume_ratio":setup["volume_ratio"],"bias4h":setup["bias4"],"bias1d":setup["bias1d"],"sweep_time":d.open_time.iloc[setup["sweep_index"]].isoformat(),"choch_time":d.open_time.iloc[setup["choch_index"]].isoformat(),"pnl_net":pnl,"fees":fees,"exit_reason":reason,"tp1_hit":tp1,"equity_after":portfolio})
     wins=[t for t in trades if t["pnl_net"]>0]; losses=[t for t in trades if t["pnl_net"]<=0]
     gross_win=sum(t["pnl_net"] for t in wins); gross_loss=abs(sum(t["pnl_net"] for t in losses))
-    summary={"strategy":"Spot long-only sequential sweep-CHoCH-displacement-pullback; bearish PA used only as inventory exit","days":DAYS,"symbols_requested":len(symbols),"symbols_with_history":len(datasets),"buy_candidates":sum(1 for e in events if e["side"]=="BUY"),"sell_exit_candidates":sum(1 for e in events if e["side"]=="SELL"),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"price_action_sell_exit_count":sum(t["exit_reason"]=="PRICE_ACTION_SELL" for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"portfolio_model":"single concurrent Spot position; shared equity; events chronologically sorted","universe_selection":"current top-volume USDT Spot symbols, BTC excluded; survivorship bias","errors":errors,"diagnostic_gate_counts":gate_counts,"caveat":"Research-only. Current-universe historical replay has survivorship bias; no short selling; no live performance claim."}
+    summary={"strategy":"Spot long-only sequential sweep-CHoCH-displacement-pullback; bearish PA used only as inventory exit","days":DAYS,"displacement_atr_multiple":PA_DISPLACEMENT_ATR,"sweep_lookback":PA_SWEEP_LOOKBACK,"symbols_requested":len(symbols),"symbols_with_history":len(datasets),"buy_candidates":sum(1 for e in events if e["side"]=="BUY"),"sell_exit_candidates":sum(1 for e in events if e["side"]=="SELL"),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"price_action_sell_exit_count":sum(t["exit_reason"]=="PRICE_ACTION_SELL" for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"portfolio_model":"single concurrent Spot position; shared equity; events chronologically sorted","universe_selection":"current top-volume USDT Spot symbols, BTC excluded; survivorship bias","errors":errors,"diagnostic_gate_counts":gate_counts,"caveat":"Research-only. Current-universe historical replay has survivorship bias; no short selling; no live performance claim."}
     (OUT/"summary.json").write_text(json.dumps(summary,indent=2))
     pd.DataFrame(trades).to_csv(OUT/"trades.csv",index=False)
     (OUT/"errors.json").write_text(json.dumps(errors,indent=2))
