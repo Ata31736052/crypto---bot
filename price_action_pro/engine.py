@@ -146,6 +146,47 @@ def _pullback_zone_reclaim(bar: dict[str, float], bullish: bool,
     return bool(touched), any(reclaimed for _, reclaimed in touched), tuple(name for name, _ in touched)
 
 
+def _pullback_zone_reclaim_sequence(bars: list[dict[str, float]], bullish: bool,
+                                     fvg_low: float, fvg_high: float,
+                                     ob_low: float, ob_high: float,
+                                     has_fvg: bool, has_order_block: bool) -> tuple[bool, bool, tuple[str, ...]]:
+    """Require a post-displacement zone touch, then a directional reclaim.
+
+    The touch and reclaim may occur on the same candle or on consecutive
+    candles. A later reclaim candle need not re-enter the zone after an earlier
+    candle has already tested it. FVG and OB remain independent zones.
+    """
+    if not bars:
+        return False, False, ()
+    zones = []
+    if has_fvg and fvg_high > fvg_low:
+        zones.append(("FVG", fvg_low, fvg_high))
+    if has_order_block and ob_high > ob_low:
+        zones.append(("OB", ob_low, ob_high))
+
+    touched = set()
+    for candle in bars:
+        for name, low, high in zones:
+            if candle["low"] <= high and candle["high"] >= low:
+                touched.add(name)
+
+    current = bars[-1]
+    reclaimed = []
+    for name, low, high in zones:
+        if name not in touched:
+            continue
+        midpoint = (low + high) / 2
+        directional_close = (
+            current["close"] > current["open"] and current["close"] > midpoint
+        ) if bullish else (
+            current["close"] < current["open"] and current["close"] < midpoint
+        )
+        if directional_close:
+            reclaimed.append(name)
+    ordered_touched = tuple(name for name, _, _ in zones if name in touched)
+    return bool(touched), bool(reclaimed), ordered_touched
+
+
 def _order_block_zone(data: list[dict[str, float]], sweep_i: int,
                       confirm_i: int, bullish: bool) -> tuple[bool, float, float]:
     """Accept only the nearest opposing candle actually broken by displacement."""
@@ -211,6 +252,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
     saw_sweep = False
     saw_opposing = False
     saw_displacement = False
+    saw_zone_touch = False
     saw_zone_reclaim = False
     first_sweep = max(20, current_i - CONFIG["sweep_lookback"] - 1)
     # Search most recent sweep first, but only use pivots confirmed before that sweep.
@@ -270,17 +312,18 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             fvg = fvg_high > fvg_low and (fvg_high - fvg_low) >= atr * CONFIG["fvg_min_atr_fraction"]
 
         order_block, ob_low, ob_high = _order_block_zone(data, sweep_i, confirm_i, bullish)
+        pullback_bars = data[confirm_i + 1:current_i + 1]
         if bullish:
-            touched, reclaimed, touched_zones = _pullback_zone_reclaim(
-                bar, True, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
+            touched, reclaimed, touched_zones = _pullback_zone_reclaim_sequence(
+                pullback_bars, True, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
             )
             stop = sweep_bar["low"] - _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
             midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
             location_ok = bar["close"] <= midpoint
             htf_direction = "BULL"
         else:
-            touched, reclaimed, touched_zones = _pullback_zone_reclaim(
-                bar, False, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
+            touched, reclaimed, touched_zones = _pullback_zone_reclaim_sequence(
+                pullback_bars, False, fvg_low, fvg_high, ob_low, ob_high, fvg, order_block
             )
             stop = sweep_bar["high"] + _atr(data[:sweep_i + 1], CONFIG["atr_period"]) * CONFIG["stop_atr_buffer"]
             midpoint = (max(x[1] for x in highs[-3:]) + min(x[1] for x in lows[-3:])) / 2
@@ -309,6 +352,8 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         }
         # Pullback/reclaim is a setup requirement. Premium/discount, volume and HTF
         # context are scored as corroboration, not hard gates that suppress reversals.
+        if touched:
+            saw_zone_touch = True
         if not touched or not reclaimed:
             continue
         saw_zone_reclaim = True
@@ -354,7 +399,14 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         }
         break
     if diagnostics is not None and selected is None:
-        key = "no_liquidity_sweep" if not saw_sweep else "no_opposing_swing" if not saw_opposing else "no_displacement_after_sweep" if not saw_displacement else "no_pullback_reclaim" if not saw_zone_reclaim else "candidate_rejected_after_reclaim"
+        key = (
+            "no_liquidity_sweep" if not saw_sweep else
+            "no_opposing_swing" if not saw_opposing else
+            "no_displacement_after_sweep" if not saw_displacement else
+            "no_pullback_touch" if not saw_zone_touch else
+            "no_reclaim_after_touch" if not saw_zone_reclaim else
+            "candidate_rejected_after_reclaim"
+        )
         diagnostics[key] = diagnostics.get(key, 0) + 1
     if diagnostics is not None and selected is not None:
         diagnostics["candidate_accepted"] = diagnostics.get("candidate_accepted", 0) + 1
