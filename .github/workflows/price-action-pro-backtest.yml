@@ -23,6 +23,16 @@ on:
         required: true
         default: "5"
         type: string
+      displacement_atr:
+        description: Research sensitivity for displacement (0.70-1.50; default preserves 1.20)
+        required: true
+        default: "1.20"
+        type: string
+      sweep_lookback:
+        description: Research sweep scan window (10-40 candles; default preserves 20)
+        required: true
+        default: "20"
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -37,6 +47,8 @@ jobs:
       PA_MAX_SYMBOLS: ${{ inputs.max_symbols || '30' }}
       PA_FEE_BPS: ${{ inputs.fee_bps }}
       PA_SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+      PA_DISPLACEMENT_ATR: ${{ inputs.displacement_atr || '1.20' }}
+      PA_SWEEP_LOOKBACK: ${{ inputs.sweep_lookback || '20' }}
       PA_INITIAL_CAPITAL: "1000"
       PA_RISK_PCT: "1"
       PA_MAX_NOTIONAL_PCT: "100"
