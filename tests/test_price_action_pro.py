@@ -410,7 +410,7 @@ class PriceActionProTests(unittest.TestCase):
         from price_action_pro.engine import _pullback_zone_reclaim_sequence
         pullback = [
             {"open": 103.0, "high": 103.5, "low": 100.5, "close": 101.0, "volume": 100.0},
-            {"open": 101.0, "high": 101.5, "low": 100.8, "close": 101.2, "volume": 100.0},
+            {"open": 101.0, "high": 101.5, "low": 100.8, "close": 100.8, "volume": 100.0},
         ]
         touched, reclaimed, zones = _pullback_zone_reclaim_sequence(
             pullback, True, 100.0, 102.0, 0.0, 0.0, True, False
