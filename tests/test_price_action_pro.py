@@ -378,5 +378,46 @@ class PriceActionProTests(unittest.TestCase):
         self.assertEqual(exit_index, 2)
 
 
+
+    def test_pullback_touch_then_later_candle_reclaims_without_retouch(self):
+        from price_action_pro.engine import _pullback_zone_reclaim_sequence
+        pullback = [
+            # First candle tests the FVG but does not reclaim it.
+            {"open": 103.0, "high": 103.5, "low": 100.5, "close": 101.0, "volume": 100.0},
+            # Next candle reclaims above the zone without intersecting it again.
+            {"open": 103.0, "high": 104.5, "low": 102.5, "close": 104.0, "volume": 120.0},
+        ]
+        touched, reclaimed, zones = _pullback_zone_reclaim_sequence(
+            pullback, True, 100.0, 102.0, 0.0, 0.0, True, False
+        )
+        self.assertTrue(touched)
+        self.assertTrue(reclaimed)
+        self.assertEqual(zones, ("FVG",))
+
+    def test_pullback_reclaim_still_requires_a_prior_zone_touch(self):
+        from price_action_pro.engine import _pullback_zone_reclaim_sequence
+        pullback = [
+            {"open": 103.0, "high": 104.5, "low": 102.5, "close": 104.0, "volume": 120.0},
+        ]
+        touched, reclaimed, zones = _pullback_zone_reclaim_sequence(
+            pullback, True, 100.0, 102.0, 0.0, 0.0, True, False
+        )
+        self.assertFalse(touched)
+        self.assertFalse(reclaimed)
+        self.assertEqual(zones, ())
+
+    def test_pullback_touch_without_directional_reclaim_is_not_a_signal(self):
+        from price_action_pro.engine import _pullback_zone_reclaim_sequence
+        pullback = [
+            {"open": 103.0, "high": 103.5, "low": 100.5, "close": 101.0, "volume": 100.0},
+            {"open": 101.0, "high": 101.5, "low": 100.8, "close": 101.2, "volume": 100.0},
+        ]
+        touched, reclaimed, zones = _pullback_zone_reclaim_sequence(
+            pullback, True, 100.0, 102.0, 0.0, 0.0, True, False
+        )
+        self.assertTrue(touched)
+        self.assertFalse(reclaimed)
+        self.assertEqual(zones, ("FVG",))
+
 if __name__ == "__main__":
     unittest.main()
