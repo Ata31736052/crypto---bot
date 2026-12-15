@@ -91,6 +91,11 @@ jobs:
               print(f"PASS: {label}")
           print("ALL HISTORICAL BACKTEST BOUNDARY TESTS: PASS")
           PY
+      - name: Run Price Action Pro engine and main integration tests (offline, no Telegram)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p 'test_price_action_pro*.py' -v
       - name: Run regression tests (no market scan, no Telegram)
         shell: bash
         run: |
