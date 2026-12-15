@@ -9616,7 +9616,7 @@ def analyze_one_symbol(symbol, btc_regime):
                         trace["first_rejection"] = "BREAKOUT:PROFESSIONAL_REJECT"
                     breakout_signal = None
 
-        # The legacy RSI/Fibonacci Bottom Hunter remains diagnostic-only.
+        # The legacy RSI/Fibonacci Bottom Hunter remains diagnostic-only and cannot create a Telegram reversal alert.
         # Every actionable 1H reversal must pass the sweep-CHoCH-displacement-pullback engine.
         engines = [x for x in (trend_signal, breakout_signal, price_action_signal) if x]
         # v59: never allow an early-reversal engine to bypass the dedicated
