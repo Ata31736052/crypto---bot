@@ -362,6 +362,19 @@ class PriceActionProTests(unittest.TestCase):
         self.assertEqual(reason, "PRICE_ACTION_SELL")
         self.assertEqual(exit_index, 2)
 
+    def test_sell_signal_exits_at_open_immediately_after_signal_candle(self):
+        frame = pd.DataFrame({
+            "open": [100.0, 99.0, 98.0],
+            "high": [101.0, 100.0, 99.0],
+            "low": [99.0, 98.0, 97.0],
+            "close": [100.0, 99.0, 98.0],
+        })
+        _, _, reason, _, exit_index = replay.simulate_trade(
+            "ETHUSDT", 100.0, 90.0, 1, frame, {0}, 1.0
+        )
+        self.assertEqual(reason, "PRICE_ACTION_SELL")
+        self.assertEqual(exit_index, 1)
+
     def test_bearish_signal_cannot_create_a_short_without_spot_inventory(self):
         frame = pd.DataFrame({
             "open": [100.0, 99.0, 98.0],
