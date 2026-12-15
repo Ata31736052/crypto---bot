@@ -58,9 +58,40 @@ def get_json(url,params=None):
 
 def universe():
     info=get_json(BASE+"/api/v3/exchangeInfo")
-    allowed={x["symbol"] for x in info["symbols"] if x.get("status")=="TRADING" and x.get("quoteAsset")=="USDT" and x.get("isSpotTradingAllowed",True)}
+    # The strategy trades directional crypto assets only. Exclude stable-value,
+    # tokenized-equity and leveraged-token bases before ranking by quote volume.
+    stable_bases = {
+        "USDC", "FDUSD", "TUSD", "USDP", "BUSD", "DAI", "USDE",
+        "USDD", "UST", "USTC", "EUR", "AEUR", "EURI", "TRY", "BRL",
+        "BIDR", "IDRT", "UAH", "GBP", "AUD", "PLN", "RON", "ZAR",
+    }
+    equity_bases = {
+        "AAPL", "AMZN", "ARKK", "COIN", "GOOGL", "META", "MSFT",
+        "MSTR", "NFLX", "NVDA", "QQQ", "SPY", "TSLA",
+    }
+    leveraged_suffixes = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
+    allowed = {}
+    for item in info["symbols"]:
+        base = str(item.get("baseAsset", "")).upper()
+        symbol = str(item.get("symbol", "")).upper()
+        if (
+            item.get("status") == "TRADING"
+            and item.get("quoteAsset") == "USDT"
+            and item.get("isSpotTradingAllowed", True)
+            and base
+            and base not in stable_bases
+            and base not in equity_bases
+            and base != "BTC"
+            and not base.endswith(leveraged_suffixes)
+            and not symbol.endswith(tuple(s + "USDT" for s in leveraged_suffixes))
+        ):
+            allowed[symbol] = base
     tickers=get_json(BASE+"/api/v3/ticker/24hr")
-    rows=[x for x in tickers if x.get("symbol") in allowed and not x["symbol"].startswith("BTC") and float(x.get("quoteVolume",0))>=CONFIG["minimum_24h_quote_volume_usdt"]]
+    rows=[
+        x for x in tickers
+        if x.get("symbol") in allowed
+        and float(x.get("quoteVolume",0))>=CONFIG["minimum_24h_quote_volume_usdt"]
+    ]
     rows.sort(key=lambda x:float(x["quoteVolume"]),reverse=True)
     return [x["symbol"] for x in rows[:MAX_SYMBOLS]], rows
 
