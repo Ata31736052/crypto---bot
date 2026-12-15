@@ -184,8 +184,8 @@ class PriceActionMainIntegrationTests(unittest.TestCase):
             result = main.analyze_one_symbol("ETHUSDT", None)
 
         self.assertTrue(result["ok"])
-        self.assertTrue(result["trace"]["reversal"]["candidate"])
-        self.assertFalse(result["trace"]["reversal"]["selection_eligible"])
+        self.assertTrue(result["symbol_trace"]["reversal"]["candidate"])
+        self.assertFalse(result["symbol_trace"]["reversal"]["selection_eligible"])
         self.assertIsNone(result["signal"])
 
 
