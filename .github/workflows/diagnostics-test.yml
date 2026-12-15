@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     env:
       RUN_ONCE: '0'
       TELEGRAM_TEST_ON_START: '0'
@@ -131,3 +131,27 @@ jobs:
               print('PASS: v63.14.21 early-entry guard regression')
           print('ALL REGRESSION SELF-TESTS: PASS')
           PY
+      - name: Run Price Action Pro 30-day 30-symbol replay on explicit marker commit
+        if: contains(github.event.head_commit.message, '[RUN-PA-30D]')
+        shell: bash
+        env:
+          PA_DAYS: '30'
+          PA_MAX_SYMBOLS: '30'
+          PA_FEE_BPS: '10'
+          PA_SLIPPAGE_BPS: '5'
+          PA_INITIAL_CAPITAL: '1000'
+          PA_RISK_PCT: '1'
+          PA_MAX_NOTIONAL_PCT: '100'
+          PYTHONUNBUFFERED: '1'
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/price_action_pro_backtest.py
+          python scripts/price_action_pro_backtest.py
+      - name: Upload Price Action Pro 30-day replay artifacts
+        if: always() && contains(github.event.head_commit.message, '[RUN-PA-30D]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-action-pro-main-30d
+          path: price-action-results/
+          if-no-files-found: warn
+          retention-days: 30
