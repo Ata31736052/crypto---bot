@@ -56,7 +56,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: experiment/price-action-pro-v1-20261210
+          # Always replay the exact commit selected on the main branch/workflow run.
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
