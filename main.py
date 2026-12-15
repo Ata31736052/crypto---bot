@@ -9618,7 +9618,8 @@ def analyze_one_symbol(symbol, btc_regime):
 
         # The legacy RSI/Fibonacci Bottom Hunter remains diagnostic-only and cannot create a Telegram reversal alert.
         # Every actionable 1H reversal must pass the sweep-CHoCH-displacement-pullback engine.
-        engines = [x for x in (trend_signal, breakout_signal, price_action_signal) if x]
+        engines = [x for x in (trend_signal, breakout_signal, price_action_signal)
+                   if x and str(x.get("signal", "")).upper() in ("BUY", "SELL")]
         # v59: never allow an early-reversal engine to bypass the dedicated
         # bottom gate simply because its raw score is high.
         # v56: once all engines pass the same professional gate, prefer the

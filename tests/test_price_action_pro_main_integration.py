@@ -149,6 +149,14 @@ class PriceActionMainIntegrationTests(unittest.TestCase):
             "rsi": 42.0,
             "symbol": "ETHUSDT",
             "reasons": ["legacy RSI/Fibonacci reversal"],
+            "professional_filter": "PASSED",
+            "professional_quality_breakdown": {
+                "raw_score": 99, "quality_points": 16, "quality_score": 100,
+                "grade": "A+", "adx": 25.0, "volume_ratio": 1.5,
+                "confirmations_30m": 0, "required_30m": 0,
+                "htf_alignment": 0, "required_htf_alignment": 0,
+                "rr_tp1": 1.8, "rr_tp2": 2.4,
+            },
         }
 
         def attach(signal):
@@ -168,7 +176,6 @@ class PriceActionMainIntegrationTests(unittest.TestCase):
             patch("main.attach_trade_levels", side_effect=attach),
             patch("main.validate_risk_levels", return_value=True),
             patch("main.professional_signal_quality_gate", return_value=(True, [], 100)),
-            patch("main._validate_selected_engine_signal", return_value=(True, "OK")),
             patch("main.score_breakout_1h", return_value={"signal": "NO_SIGNAL", "score": 0}),
             patch("main.build_breakout_signal", return_value=None),
             patch("main.ENABLE_4H_SIGNALS", False),
