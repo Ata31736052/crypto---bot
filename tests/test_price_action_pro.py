@@ -25,6 +25,24 @@ def bars_from(values):
 
 
 class PriceActionProTests(unittest.TestCase):
+    def test_backtest_universe_excludes_stable_equity_and_leveraged_tokens(self):
+        exchange = {"symbols": [
+            {"symbol": "ETHUSDT", "baseAsset": "ETH", "quoteAsset": "USDT", "status": "TRADING", "isSpotTradingAllowed": True},
+            {"symbol": "DOGEUSDT", "baseAsset": "DOGE", "quoteAsset": "USDT", "status": "TRADING", "isSpotTradingAllowed": True},
+            {"symbol": "USDCUSDT", "baseAsset": "USDC", "quoteAsset": "USDT", "status": "TRADING", "isSpotTradingAllowed": True},
+            {"symbol": "TSLAUSDT", "baseAsset": "TSLA", "quoteAsset": "USDT", "status": "TRADING", "isSpotTradingAllowed": True},
+            {"symbol": "ETHUPUSDT", "baseAsset": "ETHUP", "quoteAsset": "USDT", "status": "TRADING", "isSpotTradingAllowed": True},
+            {"symbol": "BTCUSDT", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "TRADING", "isSpotTradingAllowed": True},
+        ]}
+        tickers = [
+            {"symbol": name, "quoteVolume": "10000000"}
+            for name in ("ETHUSDT", "DOGEUSDT", "USDCUSDT", "TSLAUSDT", "ETHUPUSDT", "BTCUSDT")
+        ]
+        with patch.object(replay, "get_json", side_effect=[exchange, tickers]):
+            symbols, rows = replay.universe()
+        self.assertEqual(symbols, ["ETHUSDT", "DOGEUSDT"])
+        self.assertEqual([row["symbol"] for row in rows], ["ETHUSDT", "DOGEUSDT"])
+
     def test_valid_bars_normalize(self):
         self.assertEqual(len(validate_bars(bars_from([100, 101, 102]))), 3)
 
