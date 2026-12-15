@@ -234,11 +234,14 @@ def simulate_trade(symbol,entry,stop,after,df,sell_signal_indices,qty):
             fees+=px*remaining*FEE; remaining=0
             exit_reason="TP2"; exit_price=px; exit_index=k
             break
-        if k in sell_signal_indices and k+1<len(df) and remaining>0:
-            px=float(df.open.iloc[k+1])*(1-SLIP)
+        # SELL candidates are indexed by their signal candle. The trade loop
+        # starts at the next candle (after the BUY entry), so match k-1 and
+        # exit at this candle's OPEN, not one candle later.
+        if (k-1) in sell_signal_indices and remaining>0:
+            px=float(df.open.iloc[k])*(1-SLIP)
             realized+=(px-entry)*remaining
             fees+=px*remaining*FEE; remaining=0
-            exit_reason="PRICE_ACTION_SELL"; exit_price=px; exit_index=k+1
+            exit_reason="PRICE_ACTION_SELL"; exit_price=px; exit_index=k
             break
     if remaining>0:
         px=exit_price*(1-SLIP)
