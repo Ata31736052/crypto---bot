@@ -17,6 +17,8 @@ import requests
 import pandas as pd
 import numpy as np
 
+from price_action_pro import analyze as analyze_price_action_pro
+
 from spot_position_manager import (
     apply_exit_transition,
     build_open_spot_position,
@@ -4630,6 +4632,8 @@ def format_price(value):
 def get_max_stop_distance_percent(signal):
     """Return the stop-distance ceiling for the signal type."""
     mode = str(signal.get("signal_mode", "TREND")).upper()
+    if mode == "PRICE_ACTION_PRO":
+        return 6.0
     if mode == "BOTTOM_HUNTER":
         return BOTTOM_MAX_STOP_DISTANCE_PERCENT
     if mode in ("4H_SIGNAL", "DAILY_SIGNAL"):
@@ -4698,10 +4702,19 @@ def calculate_trade_levels(
         else SL_ATR_MULTIPLIER
     )
 
-    stop_distance = (
-        atr *
-        stop_multiplier
-    )
+    price_action_stop = 0.0
+    if signal_mode == "PRICE_ACTION_PRO":
+        price_action_stop = safe_float(signal.get("structural_stop_loss"), 0.0)
+        if price_action_stop <= 0:
+            return None
+        if (side == "BUY" and price_action_stop >= entry) or (side == "SELL" and price_action_stop <= entry):
+            return None
+        stop_distance = abs(entry - price_action_stop)
+    else:
+        stop_distance = (
+            atr *
+            stop_multiplier
+        )
 
     # Bottom Hunter: prefer a structural stop below the recent swing low.
     # Keep the ATR stop as a volatility floor and let the normal max-stop
@@ -4732,6 +4745,8 @@ def calculate_trade_levels(
         stop_percent <
         MIN_STOP_DISTANCE_PERCENT
     ):
+        if signal_mode == "PRICE_ACTION_PRO":
+            return None
 
         stop_distance = (
             entry *
@@ -4756,7 +4771,7 @@ def calculate_trade_levels(
 
     if side == "BUY":
 
-        stop_loss = (
+        stop_loss = price_action_stop if signal_mode == "PRICE_ACTION_PRO" else (
             entry -
             stop_distance
         )
@@ -4784,7 +4799,7 @@ def calculate_trade_levels(
 
     else:
 
-        stop_loss = (
+        stop_loss = price_action_stop if signal_mode == "PRICE_ACTION_PRO" else (
             entry +
             stop_distance
         )
@@ -5821,6 +5836,8 @@ def professional_min_score_for_mode(mode, side):
     """Single source of truth for score thresholds across all delivery gates."""
     mode = str(mode or "TREND").upper()
     side = str(side or "").upper()
+    if mode == "PRICE_ACTION_PRO":
+        return PRO_BOTTOM_MIN_SCORE
     if mode == "BREAKOUT":
         return PRO_BREAKOUT_MIN_SCORE
     if mode == "BOTTOM_HUNTER":
@@ -5875,7 +5892,7 @@ def final_telegram_quality_gate(signal):
     if quality_score <= 0:
         return _final_gate_reject(signal, "professional quality score is missing or non-positive")
 
-    min_quality_points = PRO_BOTTOM_MIN_QUALITY_POINTS if mode == "BOTTOM_HUNTER" else PRO_MIN_QUALITY_POINTS
+    min_quality_points = 12 if mode == "PRICE_ACTION_PRO" else (PRO_BOTTOM_MIN_QUALITY_POINTS if mode == "BOTTOM_HUNTER" else PRO_MIN_QUALITY_POINTS)
     quality_points = safe_int(pbreak.get("quality_points", signal.get("professional_quality_points", 0)))
     if quality_points < min_quality_points:
         return _final_gate_reject(
@@ -8736,6 +8753,104 @@ def _bottom_hunter_htf_hard_conflict(statuses):
     return len(normalized) >= 2 and all(status == "OPPOSED" for status in normalized)
 
 
+def _price_action_professional_quality_gate(signal, data, btc_regime=None):
+    """Price Action Pro gate: sequence is mandatory; 30M/HTF/ADX/volume are evidence only."""
+    side = str(signal.get("signal", "")).upper()
+    if side not in ("BUY", "SELL"):
+        return False, ["invalid price-action side"], 0
+    df1 = data.get("1h")
+    if df1 is None or len(df1) < 80:
+        return False, ["price-action 1H history unavailable"], 0
+    row = df1.iloc[-1]
+    evidence = signal.get("price_action_evidence") or {}
+    required = ("liquidity_sweep", "structure_break_after_sweep", "directional_displacement", "pullback_reclaim")
+    missing = [key for key in required if not evidence.get(key)]
+    reject = [f"missing required price-action evidence: {key}" for key in missing]
+    raw_score = safe_float(signal.get("score"), 0.0)
+    if raw_score < PRO_BOTTOM_MIN_SCORE:
+        reject.append(f"price-action score {raw_score:.0f} < {PRO_BOTTOM_MIN_SCORE}")
+    rr1 = safe_float(signal.get("rr_tp1"), 0.0)
+    rr2 = safe_float(signal.get("rr_tp2"), 0.0)
+    if rr1 + RR_EPSILON < TP1_RR:
+        reject.append(f"TP1 R:R too low ({rr1:.2f})")
+    if rr2 + RR_EPSILON < TP2_RR:
+        reject.append(f"TP2 R:R too low ({rr2:.2f})")
+    adx = safe_float(row.get("adx"), 0.0)
+    volume = safe_float(row.get("volume_ratio"), 0.0)
+    if adx <= 0:
+        reject.append("ADX evidence unavailable")
+    if volume <= 0:
+        reject.append("volume evidence unavailable")
+
+    quality = 2 * sum(bool(evidence.get(key)) for key in required)
+    zone_ok = bool(evidence.get("fair_value_gap") or evidence.get("order_block"))
+    quality += 2 * int(zone_ok)
+    quality += int(bool(evidence.get("equal_high_low_liquidity_pool")))
+    quality += int(bool(evidence.get("premium_discount_location")))
+    quality += int(bool(evidence.get("reversal_candle")))
+    quality += int(bool(evidence.get("volume_expansion")))
+    htf_alignment = safe_int(evidence.get("higher_timeframe_alignment"), 0)
+    quality += min(2, max(0, htf_alignment))
+    plus_di = safe_float(row.get("plus_di"), 0.0)
+    minus_di = safe_float(row.get("minus_di"), 0.0)
+    directional_di = plus_di > minus_di if side == "BUY" else minus_di > plus_di
+    quality += int(directional_di and adx >= PRO_BOTTOM_MIN_ADX)
+    rsi_slope = safe_float(row.get("rsi_slope"), 0.0)
+    quality += int((rsi_slope > 0) if side == "BUY" else (rsi_slope < 0))
+    macd_hist = safe_float(row.get("macd_hist"), 0.0)
+    macd_prev = safe_float(row.get("macd_hist_prev"), 0.0)
+    quality += int((macd_hist > macd_prev) if side == "BUY" else (macd_hist < macd_prev))
+    atrp = safe_float(row.get("atr_percent"), 0.0)
+    quality += int(0.20 <= atrp <= 6.00)
+    quality += int(rr1 + RR_EPSILON >= TP1_RR) + int(rr2 + RR_EPSILON >= TP2_RR)
+
+    min_quality = 12
+    quality_score = min(100, int(round(55 + quality * 3)))
+    grade = professional_quality_grade(raw_score, quality)
+    ledger = {
+        "mandatory_price_action_sequence": {"earned": 2 * (4 - len(missing)), "max": 8, "status": "PASS" if not missing else "FAIL"},
+        "valid_pullback_zone": {"earned": 2 if zone_ok else 0, "max": 2, "status": "PASS" if zone_ok else "NO_ZONE"},
+        "volume": {"earned": int(bool(evidence.get("volume_expansion"))), "max": 1, "status": "BONUS_ONLY"},
+        "higher_timeframes": {"earned": min(2, max(0, htf_alignment)), "max": 2, "status": "BONUS_ONLY"},
+        "directional_DI_ADX": {"earned": int(directional_di and adx >= PRO_BOTTOM_MIN_ADX), "max": 1, "status": "BONUS_ONLY"},
+        "RR_TP1": {"earned": int(rr1 + RR_EPSILON >= TP1_RR), "max": 1, "status": "PASS" if rr1 + RR_EPSILON >= TP1_RR else "FAIL"},
+        "RR_TP2": {"earned": int(rr2 + RR_EPSILON >= TP2_RR), "max": 1, "status": "PASS" if rr2 + RR_EPSILON >= TP2_RR else "FAIL"},
+    }
+    breakdown = {
+        "mode": "PRICE_ACTION_PRO", "side": side, "raw_score": round(raw_score, 1),
+        "quality_points": int(quality), "quality_score": int(quality_score),
+        "grade": grade, "grade_basis": "price_action_sequence_and_corroboration",
+        "quality_score_basis": "55_plus_3x_quality_points",
+        "min_quality_points": min_quality, "required_grade": "NONE",
+        "adx": round(adx, 2), "volume_ratio": round(volume, 2),
+        "confirmation_timeframe": "NOT_REQUIRED", "confirmation_required": False,
+        "confirmations_30m": 0, "required_30m": 0,
+        "htf_alignment": htf_alignment, "required_htf_alignment": 0,
+        "rr_tp1": round(rr1, 2), "rr_tp2": round(rr2, 2),
+        "reject_count": len(reject), "reject_reasons": list(reject[:12]),
+        "component_ledger": ledger,
+    }
+    signal["professional_quality_breakdown"] = breakdown
+    signal["professional_quality_grade"] = grade
+    signal["professional_quality_points"] = int(quality)
+    signal["professional_quality_score"] = int(quality_score)
+    if reject:
+        signal["professional_filter"] = "REJECTED"
+        signal["professional_reject_reasons"] = reject[:12]
+        return False, reject[:12], quality_score
+    if quality < min_quality:
+        reason = f"price-action corroboration points {quality} < {min_quality}"
+        breakdown["reject_count"] = 1
+        breakdown["reject_reasons"] = [reason]
+        signal["professional_filter"] = "REJECTED"
+        signal["professional_reject_reasons"] = [reason]
+        return False, [reason], quality_score
+    signal["professional_filter"] = "PASSED"
+    signal["professional_reject_reasons"] = []
+    signal.setdefault("reasons", []).append("Price Action Pro: sweep, CHoCH, displacement and pullback reclaim")
+    return True, [], quality_score
+
+
 def professional_signal_quality_gate(signal, data, btc_regime=None):
     """Final trade-quality gate.
 
@@ -8752,6 +8867,8 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
 
     side = str(signal.get("signal", "")).upper()
     mode = str(signal.get("signal_mode", "TREND")).upper()
+    if mode == "PRICE_ACTION_PRO":
+        return _price_action_professional_quality_gate(signal, data, btc_regime)
     if side not in ("BUY", "SELL"):
         return False, ["invalid side"], 0
 
@@ -9242,6 +9359,51 @@ def _log_selected_engine_diagnostic(signal):
     )
     return True
 
+def build_price_action_pro_signal(symbol, data, candidate):
+    """Map a closed-candle Price Action Pro candidate into the Spot signal contract."""
+    if not isinstance(candidate, dict) or candidate.get("side") not in ("BUY", "SELL"):
+        return None
+    df1 = data.get("1h")
+    if df1 is None or df1.empty:
+        return None
+    row = df1.iloc[-1]
+    pa_score = safe_int(candidate.get("score"), 0)
+    score = min(100, 90 + max(0, pa_score - 7) * 2)
+    evidence = dict(candidate.get("evidence") or {})
+    reasons = [
+        "Confirmed liquidity sweep and close back inside",
+        "Later CHoCH/BOS through the pre-sweep opposing swing",
+        "Directional displacement >= 1.20 ATR",
+        "Post-displacement pullback touch and directional reclaim",
+    ]
+    if evidence.get("fair_value_gap"):
+        reasons.append("Valid Fair Value Gap")
+    if evidence.get("order_block"):
+        reasons.append("Validated opposing-candle order block")
+    if evidence.get("volume_expansion"):
+        reasons.append("Relative volume >= 1.20x")
+    return {
+        "symbol": symbol, "signal": candidate["side"],
+        "signal_mode": "PRICE_ACTION_PRO", "signal_timeframe": "1h",
+        "engine": "PRICE_ACTION_PRO", "score": score,
+        "strength": "STRONG" if score >= STRONG_SCORE else "NORMAL",
+        "price": safe_float(row.get("close"), 0.0),
+        "rsi": safe_float(row.get("rsi"), 0.0),
+        "adx": safe_float(row.get("adx"), 0.0),
+        "atr": safe_float(row.get("atr"), 0.0),
+        "atr_percent": safe_float(row.get("atr_percent"), 0.0),
+        "volume_ratio": safe_float(candidate.get("volume_ratio"), safe_float(row.get("volume_ratio"), 0.0)),
+        "structural_stop_loss": safe_float(candidate.get("stop_loss"), 0.0),
+        "price_action_evidence": evidence,
+        "price_action_setup": candidate.get("setup"),
+        "price_action_sweep_index": candidate.get("sweep_index"),
+        "price_action_choch_index": candidate.get("choch_index"),
+        "price_action_htf_bias": candidate.get("htf_bias", {}),
+        "candle_time": str(row.get("open_time", "")),
+        "timestamp": now_iran().isoformat(), "reasons": reasons,
+    }
+
+
 def analyze_one_symbol(symbol, btc_regime):
     """Run Trend, Reversal and Breakout independently; select the strongest
     valid 1H engine while also returning independent 4H/Daily signals.
@@ -9270,6 +9432,7 @@ def analyze_one_symbol(symbol, btc_regime):
             "trend": {},
             "reversal": {},
             "breakout": {},
+            "price_action_pro": {},
             "higher_tf": {},
         }
         trend_signal = evaluate_final_signal(symbol=symbol, data=data, btc_regime=btc_regime)
@@ -9385,6 +9548,40 @@ def analyze_one_symbol(symbol, btc_regime):
                         bottom_diagnostic["professional_passed"] = safe_int(bottom_diagnostic.get("professional_passed", 0)) + 1
                         bottom_signal["professional_quality_score"] = quality_score
 
+        # Price Action Pro uses only fully closed Binance candles. 30M is not a prerequisite.
+        pa_diagnostic = {}
+        pa_candidate = analyze_price_action_pro(
+            symbol,
+            df_1h[["open", "high", "low", "close", "volume"]].to_dict("records"),
+            data["4h"][["open", "high", "low", "close", "volume"]].to_dict("records") if data.get("4h") is not None else (),
+            data["1d"][["open", "high", "low", "close", "volume"]].to_dict("records") if data.get("1d") is not None else (),
+            diagnostics=pa_diagnostic,
+        )
+        price_action_signal = build_price_action_pro_signal(symbol, data, pa_candidate) if pa_candidate else None
+        trace["price_action_pro"] = {
+            "candidate": bool(pa_candidate),
+            "side": pa_candidate.get("side") if pa_candidate else None,
+            "score": safe_int(price_action_signal.get("score", 0)) if price_action_signal else 0,
+            "diagnostic": dict(pa_diagnostic),
+            "reason": "PRICE_ACTION_SEQUENCE_CONFIRMED" if pa_candidate else "NO_COMPLETE_SWEEP_CHOCH_DISPLACEMENT_PULLBACK_SEQUENCE",
+        }
+        if price_action_signal:
+            price_action_signal = attach_trade_levels(price_action_signal)
+            if not validate_risk_levels(price_action_signal):
+                trace["price_action_pro"]["risk_rejection"] = str(price_action_signal.get("risk_reject_reason") or "RISK_LEVELS_INVALID")
+                price_action_signal = None
+            else:
+                pa_passed, pa_reasons, pa_quality_score = professional_signal_quality_gate(price_action_signal, data, btc_regime)
+                if not pa_passed or not _validate_selected_engine_signal(price_action_signal)[0]:
+                    p = price_action_signal.get("professional_quality_breakdown", {})
+                    trace["price_action_pro"]["professional_rejection"] = list(
+                        (p.get("reject_reasons", []) if isinstance(p, dict) else []) or pa_reasons or ["PRICE_ACTION_PROFESSIONAL_REJECT"]
+                    )[:12]
+                    price_action_signal = None
+                else:
+                    price_action_signal["professional_quality_score"] = pa_quality_score
+                    trace["price_action_pro"]["accepted"] = True
+
         breakout = score_breakout_1h(df_1h, df_30m, "BUY")
         breakout_sell = score_breakout_1h(df_1h, df_30m, "SELL")
         if breakout_sell.get("score",0) > breakout.get("score",0):
@@ -9418,7 +9615,7 @@ def analyze_one_symbol(symbol, btc_regime):
                         trace["first_rejection"] = "BREAKOUT:PROFESSIONAL_REJECT"
                     breakout_signal = None
 
-        engines = [x for x in (trend_signal, bottom_signal, breakout_signal) if x]
+        engines = [x for x in (trend_signal, bottom_signal, breakout_signal, price_action_signal) if x]
         # v59: never allow an early-reversal engine to bypass the dedicated
         # bottom gate simply because its raw score is high.
         # v56: once all engines pass the same professional gate, prefer the
@@ -9485,7 +9682,7 @@ def analyze_one_symbol(symbol, btc_regime):
             return {"ok": True, "symbol": symbol, "signal": selected, "higher_signals": higher_signals, "bottom_diagnostic": bottom_diagnostic, "symbol_trace": trace}
         # Final rejection is deliberately distinct from first_rejection.
         final_reasons = []
-        for engine_name in ("trend", "reversal", "breakout"):
+        for engine_name in ("trend", "reversal", "breakout", "price_action_pro"):
             ed = trace.get(engine_name, {}) or {}
             final_reasons.extend(ed.get("professional_rejection", []) or [])
         if not final_reasons:
