@@ -137,5 +137,50 @@ class PriceActionMainIntegrationTests(unittest.TestCase):
         self.assertFalse(result["signal"]["professional_quality_breakdown"]["confirmation_required"])
 
 
+    def test_legacy_bottom_hunter_cannot_bypass_price_action_sequence(self):
+        frame = make_frame()
+        data = {"1h": frame, "30m": make_frame(40), "4h": None, "1d": None}
+        legacy = {
+            "signal": "BUY",
+            "signal_mode": "BOTTOM_HUNTER",
+            "score": 99,
+            "price": 100.0,
+            "atr": 1.0,
+            "rsi": 42.0,
+            "symbol": "ETHUSDT",
+            "reasons": ["legacy RSI/Fibonacci reversal"],
+        }
+
+        def attach(signal):
+            signal.update({
+                "risk_valid": True, "entry": 100.0, "price": 100.0,
+                "stop_loss": 98.0, "tp1": 103.6, "tp2": 104.8,
+                "rr_tp1": 1.8, "rr_tp2": 2.4,
+            })
+            return signal
+
+        with (
+            patch("main.prepare_symbol_data", return_value=data),
+            patch("main.get_mtf_context", return_value={}),
+            patch("main.evaluate_final_signal", return_value={"signal": "NO_SIGNAL", "score": 0}),
+            patch("main.score_bottom_hunter", return_value=legacy),
+            patch("main.analyze_price_action_pro", return_value=None),
+            patch("main.attach_trade_levels", side_effect=attach),
+            patch("main.validate_risk_levels", return_value=True),
+            patch("main.professional_signal_quality_gate", return_value=(True, [], 100)),
+            patch("main._validate_selected_engine_signal", return_value=(True, "OK")),
+            patch("main.score_breakout_1h", return_value={"signal": "NO_SIGNAL", "score": 0}),
+            patch("main.build_breakout_signal", return_value=None),
+            patch("main.ENABLE_4H_SIGNALS", False),
+            patch("main.ENABLE_DAILY_SIGNALS", False),
+        ):
+            result = main.analyze_one_symbol("ETHUSDT", None)
+
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["trace"]["reversal"]["candidate"])
+        self.assertFalse(result["trace"]["reversal"]["selection_eligible"])
+        self.assertIsNone(result["signal"])
+
+
 if __name__ == "__main__":
     unittest.main()

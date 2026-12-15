@@ -8348,7 +8348,7 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
 def summarize_engine_trace(trace):
     trace = trace if isinstance(trace, dict) else {}
     result, stage_counts = {}, {}
-    for engine in ('trend', 'reversal', 'breakout'):
+    for engine in ('trend', 'reversal', 'breakout', 'price_action_pro'):
         entry = trace.get(engine) if isinstance(trace.get(engine), dict) else {}
         rejected = list(entry.get('professional_rejection') or [])
         if rejected:
@@ -9405,8 +9405,8 @@ def build_price_action_pro_signal(symbol, data, candidate):
 
 
 def analyze_one_symbol(symbol, btc_regime):
-    """Run Trend, Reversal and Breakout independently; select the strongest
-    valid 1H engine while also returning independent 4H/Daily signals.
+    """Run Trend, legacy-reversal diagnostics, Price Action Pro and Breakout.
+    Only Price Action Pro may be selected as a 1H reversal engine.
 
     v63.14.1 ROOT FIX: initialize the local `reasons` fallback before any
     engine path. Breakout diagnostics may execute after Trend/Reversal both
@@ -9466,6 +9466,7 @@ def analyze_one_symbol(symbol, btc_regime):
                          if df_30m is not None and len(df_30m) >= 30 else None)
         trace["reversal"] = {
             "candidate": bool(bottom_signal),
+            "selection_eligible": False,
             "diagnostic": dict(bottom_diagnostic),
             "reason": "REVERSAL_CANDIDATE" if bottom_signal else ("RSI_OUTSIDE" if bottom_diagnostic and safe_int(bottom_diagnostic.get("rsi_zone", 0)) == 0 else "NO_REVERSAL_CANDIDATE")
         }
@@ -9615,7 +9616,9 @@ def analyze_one_symbol(symbol, btc_regime):
                         trace["first_rejection"] = "BREAKOUT:PROFESSIONAL_REJECT"
                     breakout_signal = None
 
-        engines = [x for x in (trend_signal, bottom_signal, breakout_signal, price_action_signal) if x]
+        # The legacy RSI/Fibonacci Bottom Hunter remains diagnostic-only.
+        # Every actionable 1H reversal must pass the sweep-CHoCH-displacement-pullback engine.
+        engines = [x for x in (trend_signal, breakout_signal, price_action_signal) if x]
         # v59: never allow an early-reversal engine to bypass the dedicated
         # bottom gate simply because its raw score is high.
         # v56: once all engines pass the same professional gate, prefer the
