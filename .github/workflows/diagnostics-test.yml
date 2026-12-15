@@ -131,6 +131,7 @@ jobs:
               print('PASS: v63.14.21 early-entry guard regression')
           print('ALL REGRESSION SELF-TESTS: PASS')
           PY
+      # Trigger this replay only on an explicitly marked main commit: [RUN-PA-30D]
       - name: Run Price Action Pro 30-day 30-symbol replay on explicit marker commit
         if: contains(github.event.head_commit.message, '[RUN-PA-30D]')
         shell: bash
