@@ -254,6 +254,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
     saw_displacement = False
     saw_zone_touch = False
     saw_zone_reclaim = False
+    saw_downstream_rejection = False
     first_sweep = max(20, current_i - CONFIG["sweep_lookback"] - 1)
     # Search most recent sweep first, but only use pivots confirmed before that sweep.
     for sweep_i in range(current_i - 2, first_sweep - 1, -1):
@@ -365,16 +366,19 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         score += min(aligned, 2) if CONFIG["htf_alignment_is_bonus"] else 0
         if score < CONFIG["minimum_score"]:
             if diagnostics is not None: diagnostics["score_below_minimum"] = diagnostics.get("score_below_minimum", 0) + 1
+            saw_downstream_rejection = True
             continue
 
         entry = bar["close"]
         risk = entry - stop if bullish else stop - entry
         if risk <= 0:
             if diagnostics is not None: diagnostics["invalid_risk"] = diagnostics.get("invalid_risk", 0) + 1
+            saw_downstream_rejection = True
             continue
         stop_pct = risk / entry * 100.0
         if not CONFIG["minimum_stop_pct"] <= stop_pct <= CONFIG["maximum_stop_pct"]:
             if diagnostics is not None: diagnostics["stop_distance_out_of_range"] = diagnostics.get("stop_distance_out_of_range", 0) + 1
+            saw_downstream_rejection = True
             continue
         obstacles = [p for _, p in (highs if bullish else lows)]
         opposing_obstacle = min((p for p in obstacles if p > entry), default=None) if bullish else max(
@@ -384,6 +388,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             room_r = (opposing_obstacle - entry) / risk if bullish else (entry - opposing_obstacle) / risk
             if room_r < CONFIG["minimum_room_to_obstacle_r"]:
                 if diagnostics is not None: diagnostics["insufficient_room_to_obstacle"] = diagnostics.get("insufficient_room_to_obstacle", 0) + 1
+                saw_downstream_rejection = True
                 continue
         selected = {
             "symbol": "", "side": side, "timeframe": CONFIG["decision_timeframe"],
@@ -405,9 +410,10 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             "no_displacement_after_sweep" if not saw_displacement else
             "no_pullback_touch" if not saw_zone_touch else
             "no_reclaim_after_touch" if not saw_zone_reclaim else
-            "candidate_rejected_after_reclaim"
+            "candidate_rejected_after_reclaim" if not saw_downstream_rejection else None
         )
-        diagnostics[key] = diagnostics.get(key, 0) + 1
+        if key is not None:
+            diagnostics[key] = diagnostics.get(key, 0) + 1
     if diagnostics is not None and selected is not None:
         diagnostics["candidate_accepted"] = diagnostics.get("candidate_accepted", 0) + 1
     return selected
