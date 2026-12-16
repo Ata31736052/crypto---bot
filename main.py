@@ -779,6 +779,7 @@ EXCLUDED_BASE_ASSETS = {
     "SPCX", "SPCXB", "CRCL", "CRCLB",
 }
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
+# Directional Spot universe regression coverage is enforced in tests/test_price_action_pro_universe.py.
 
 
 def is_directional_spot_asset(base_asset):
