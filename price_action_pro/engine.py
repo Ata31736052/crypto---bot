@@ -236,7 +236,11 @@ def _opposing_swing_before(swings: dict[str, list[tuple[int, float]]], sweep_i: 
 
 def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, list[tuple[int, float]]],
                    atr: float, context: tuple[str, str], diagnostics: dict[str, int] | None = None) -> dict[str, Any] | None:
-    """Evaluate the full sequence: sweep -> later CHoCH/displacement -> later pullback."""
+    """Evaluate sweep -> CHoCH/displacement -> pullback.
+
+    Diagnostic counters are per evaluated candle/side; final rejection buckets
+    are mutually exclusive so one failed setup is not double-counted.
+    """
     if atr <= 0 or len(data) < CONFIG["minimum_bars"]:
         if diagnostics is not None: diagnostics["insufficient_bars_or_atr"] = diagnostics.get("insufficient_bars_or_atr", 0) + 1
         return None
