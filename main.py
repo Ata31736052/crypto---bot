@@ -770,13 +770,13 @@ EXCLUDED_BASE_ASSETS = {
     "EURI", "AEUR", "USDE", "USDS", "PYUSD", "USTC", "UST", "USD1",
     "USDD", "USDS", "USDE", "RLUSD", "U", "RWUSD",
     "TRY", "BRL", "BIDR", "IDRT", "UAH", "GBP", "AUD", "PLN",
-    "RON", "ZAR", "XAUT",
+    "RON", "ZAR", "XAUT", "PAXG", "FRAX",
     # Binance tokenized equities / index products (including B-suffixed forms).
     "AAPL", "AAPL B", "AAPL.B", "AMZN", "AMZNB", "ARKK", "ARKKB",
     "COIN", "COINB", "GOOGL", "GOOGLB", "META", "METAB", "MSFT", "MSFTB",
     "MSTR", "MSTRB", "NFLX", "NFLXB", "NVDA", "NVDAB", "QQQ", "QQQB",
     "SPY", "SPYB", "TSLA", "TSLAB", "SOXL", "SOXLB",
-    "SPCX", "SPCXB", "CRCL", "CRCLB",
+    "SPCX", "SPCXB", "CRCL", "CRCLB", "SOXSB", "SNDKB",
 }
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
 # Directional Spot universe regression coverage is enforced in tests/test_price_action_pro_universe.py.
