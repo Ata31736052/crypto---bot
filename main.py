@@ -763,11 +763,22 @@ CURATED_COINS = {
 # Dynamic Binance universe exclusions: stablecoins and leveraged-token suffixes
 # are not useful directional 1H spot signal candidates. The universe is now
 # driven by Binance liquidity instead of a stale hand-maintained coin list.
+# Non-directional quote-pegged, fiat, commodity-backed and tokenized-equity
+# bases must never enter the crypto Spot signal universe.
 EXCLUDED_BASE_ASSETS = {
     "USDT", "USDC", "BUSD", "FDUSD", "TUSD", "USDP", "DAI", "EUR",
-    "EURI", "USDE", "USDS", "PYUSD", "USTC", "UST", "USD1"
+    "EURI", "AEUR", "USDE", "USDS", "PYUSD", "USTC", "UST", "USD1",
+    "USDD", "USDS", "USDE", "RLUSD", "U", "RWUSD",
+    "TRY", "BRL", "BIDR", "IDRT", "UAH", "GBP", "AUD", "PLN",
+    "RON", "ZAR", "XAUT",
+    # Binance tokenized equities / index products (including B-suffixed forms).
+    "AAPL", "AAPL B", "AAPL.B", "AMZN", "AMZNB", "ARKK", "ARKKB",
+    "COIN", "COINB", "GOOGL", "GOOGLB", "META", "METAB", "MSFT", "MSFTB",
+    "MSTR", "MSTRB", "NFLX", "NFLXB", "NVDA", "NVDAB", "QQQ", "QQQB",
+    "SPY", "SPYB", "TSLA", "TSLAB", "SOXL", "SOXLB",
+    "SPCX", "SPCXB", "CRCL", "CRCLB",
 }
-LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR")
+LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
 
 
 def is_directional_spot_asset(base_asset):
