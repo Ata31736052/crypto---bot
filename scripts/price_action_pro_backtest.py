@@ -60,13 +60,13 @@ STABLE_OR_FIAT_BASES = {
     "USDT", "USDC", "FDUSD", "TUSD", "USDP", "BUSD", "DAI", "USDE",
     "USDS", "USDD", "UST", "USTC", "USD1", "RLUSD", "PYUSD", "U",
     "RWUSD", "EUR", "AEUR", "EURI", "TRY", "BRL", "BIDR", "IDRT",
-    "UAH", "GBP", "AUD", "PLN", "RON", "ZAR", "XAUT",
+    "UAH", "GBP", "AUD", "PLN", "RON", "ZAR", "XAUT", "PAXG", "FRAX",
 }
 TOKENIZED_EQUITY_BASES = {
     "AAPL", "AMZN", "ARKK", "COIN", "GOOGL", "META", "MSFT", "MSTR",
     "NFLX", "NVDA", "QQQ", "SPY", "TSLA", "SOXL", "SPCX", "CRCL",
     "AMZNB", "ARKKB", "COINB", "GOOGLB", "METAB", "MSFTB", "MSTRB",
-    "NFLXB", "NVDAB", "QQQB", "SPYB", "TSLAB", "SOXLB", "SPCXB", "CRCLB",
+    "NFLXB", "NVDAB", "QQQB", "SPYB", "TSLAB", "SOXLB", "SPCXB", "CRCLB", "SOXSB", "SNDKB",
 }
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
 
