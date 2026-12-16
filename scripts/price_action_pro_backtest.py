@@ -56,20 +56,35 @@ def get_json(url,params=None):
         return r.json()
     raise RuntimeError("Binance rate limit retry exhausted")
 
+STABLE_OR_FIAT_BASES = {
+    "USDT", "USDC", "FDUSD", "TUSD", "USDP", "BUSD", "DAI", "USDE",
+    "USDS", "USDD", "UST", "USTC", "USD1", "RLUSD", "PYUSD", "U",
+    "RWUSD", "EUR", "AEUR", "EURI", "TRY", "BRL", "BIDR", "IDRT",
+    "UAH", "GBP", "AUD", "PLN", "RON", "ZAR", "XAUT",
+}
+TOKENIZED_EQUITY_BASES = {
+    "AAPL", "AMZN", "ARKK", "COIN", "GOOGL", "META", "MSFT", "MSTR",
+    "NFLX", "NVDA", "QQQ", "SPY", "TSLA", "SOXL", "SPCX", "CRCL",
+    "AMZNB", "ARKKB", "COINB", "GOOGLB", "METAB", "MSFTB", "MSTRB",
+    "NFLXB", "NVDAB", "QQQB", "SPYB", "TSLAB", "SOXLB", "SPCXB", "CRCLB",
+}
+LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
+
+
+def is_directional_spot_base(base):
+    """Return whether a Binance base asset belongs in a directional crypto universe."""
+    base = str(base or "").strip().upper()
+    if not base or base == "BTC":
+        return False
+    if base in STABLE_OR_FIAT_BASES or base in TOKENIZED_EQUITY_BASES:
+        return False
+    return not base.endswith(LEVERAGED_SUFFIXES)
+
+
 def universe():
     info=get_json(BASE+"/api/v3/exchangeInfo")
-    # The strategy trades directional crypto assets only. Exclude stable-value,
-    # tokenized-equity and leveraged-token bases before ranking by quote volume.
-    stable_bases = {
-        "USDC", "FDUSD", "TUSD", "USDP", "BUSD", "DAI", "USDE",
-        "USDD", "UST", "USTC", "EUR", "AEUR", "EURI", "TRY", "BRL",
-        "BIDR", "IDRT", "UAH", "GBP", "AUD", "PLN", "RON", "ZAR",
-    }
-    equity_bases = {
-        "AAPL", "AMZN", "ARKK", "COIN", "GOOGL", "META", "MSFT",
-        "MSTR", "NFLX", "NVDA", "QQQ", "SPY", "TSLA",
-    }
-    leveraged_suffixes = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
+    # Apply the same directional-asset policy as the production scanner before
+    # liquidity ranking. ExchangeInfo remains authoritative for Spot eligibility.
     allowed = {}
     for item in info["symbols"]:
         base = str(item.get("baseAsset", "")).upper()
@@ -78,12 +93,8 @@ def universe():
             item.get("status") == "TRADING"
             and item.get("quoteAsset") == "USDT"
             and item.get("isSpotTradingAllowed", True)
-            and base
-            and base not in stable_bases
-            and base not in equity_bases
-            and base != "BTC"
-            and not base.endswith(leveraged_suffixes)
-            and not symbol.endswith(tuple(s + "USDT" for s in leveraged_suffixes))
+            and is_directional_spot_base(base)
+            and symbol == base + "USDT"
         ):
             allowed[symbol] = base
     tickers=get_json(BASE+"/api/v3/ticker/24hr")
