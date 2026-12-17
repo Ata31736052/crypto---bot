@@ -322,6 +322,19 @@ class PriceActionProTests(unittest.TestCase):
         ):
             return analyze("ETHUSDT", data, data, data)
 
+    def test_choch_can_precede_displacement_within_bounded_window(self):
+        data, swings = self._synthetic_buy_fixture()
+        # Candle 92 closes above the opposing swing but is deliberately weak;
+        # candle 93 supplies the required directional displacement.
+        data[92] = {"open": 102.9, "high": 103.4, "low": 102.7, "close": 103.2, "volume": 100.0}
+        candidate = self._analyze_synthetic_fixture(data, swings)
+        self.assertIsNotNone(candidate)
+        self.assertEqual(candidate["choch_index"], 92)
+        self.assertEqual(candidate["displacement_index"], 93)
+
+    def test_choch_displacement_delay_is_bounded(self):
+        self.assertEqual(CONFIG["choch_to_displacement_window"], 3)
+
     def test_no_buy_without_liquidity_sweep(self):
         data, swings = self._synthetic_buy_fixture()
         data[90] = {"open": 100.2, "high": 100.8, "low": 100.01, "close": 100.5, "volume": 100.0}
