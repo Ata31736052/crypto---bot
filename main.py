@@ -90,7 +90,7 @@ PRO_MIN_SCORE = 90
 PRO_SELL_MIN_SCORE = 92
 PRO_SELL_MIN_1H_ADX = 26.0
 PRO_SELL_MIN_VOLUME_RATIO = 1.50
-PRO_SELL_MIN_30M_CONFIRMATIONS = 0  # 1H Spot exit alerts do not require a 30M confirmation gate.
+PRO_SELL_MIN_30M_CONFIRMATIONS = 6
 PRO_BREAKOUT_MIN_SCORE = 90
 PRO_BOTTOM_MIN_SCORE = 90
 PRO_HIGHER_TF_MIN_SCORE = 90
@@ -107,7 +107,7 @@ PRO_MAX_EMA200_DISTANCE = 12.00
 PRO_EMA200_EXTENDED_DISTANCE = 10.00
 PRO_MAX_ATR_PERCENT = 6.00
 # v63.1: RR thresholds are defined once in the ATR/RISK section below.
-PRO_MIN_30M_CONFIRMATIONS = 0  # 1H signals do not require a 30M confirmation gate.
+PRO_MIN_30M_CONFIRMATIONS = 6
 PRO_MIN_HTF_ALIGNMENT = 1
 PRO_SELL_MIN_HTF_ALIGNMENT = 2
 PRO_MAX_RESISTANCE_ROOM_ATR = 0.80
@@ -118,7 +118,7 @@ PRO_MIN_SIDE_SCORE_GAP = 5
 # energy and multi-timeframe confirmation before Telegram delivery.
 PRO_BOTTOM_MIN_ADX = 18.0
 PRO_BOTTOM_MIN_VOLUME_RATIO = 1.00
-PRO_BOTTOM_MIN_30M_CONFIRMATIONS = 0  # Bottom Hunter uses closed 1H structure; 30M is optional context only.
+PRO_BOTTOM_MIN_30M_CONFIRMATIONS = 4
 PRO_BOTTOM_REQUIRE_HTF_ALIGNMENT = 0
 # v63.11: reversal momentum is measured by independent evidence components.
 # Require at least 2 of RSI slope, MACD-histogram slope, and DI direction.
@@ -9923,9 +9923,9 @@ def run_v63_14_7_final_gate_consistency_self_test():
     assert PRO_SELL_MIN_SCORE == 92
     assert PRO_MIN_1H_ADX == 23.0
     assert PRO_MIN_VOLUME_RATIO == 1.35
-    assert PRO_MIN_30M_CONFIRMATIONS == 0
-    assert PRO_SELL_MIN_30M_CONFIRMATIONS == 0
-    assert PRO_BOTTOM_MIN_30M_CONFIRMATIONS == 0
+    assert PRO_MIN_30M_CONFIRMATIONS == 6
+    assert PRO_SELL_MIN_30M_CONFIRMATIONS == 6
+    assert PRO_BOTTOM_MIN_30M_CONFIRMATIONS == 4
     assert SIGNAL_QUIET_START_HOUR_IRAN == 23
     assert SIGNAL_QUIET_END_HOUR_IRAN == 7
     assert is_signal_quiet_hours(datetime(2026, 12, 17, 23, 0, tzinfo=IRAN_TZ))
