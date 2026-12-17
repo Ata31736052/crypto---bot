@@ -427,6 +427,10 @@ IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
 # 23. GLOBAL SESSION
 # =========================================================
 
+# Iran-time quiet window for new BUY alerts. Spot exit alerts remain enabled.
+SIGNAL_QUIET_START_HOUR_IRAN = 23
+SIGNAL_QUIET_END_HOUR_IRAN = 7
+
 SESSION = requests.Session()
 
 SESSION.headers.update({
@@ -455,6 +459,19 @@ RUNNING = True
 
 def now_iran():
     return datetime.now(timezone.utc).astimezone(IRAN_TZ)
+
+
+def is_signal_quiet_hours(now=None):
+    """Return True during the Iran-time quiet window for new BUY entries."""
+    current = now or now_iran()
+    hour = current.hour
+    start = SIGNAL_QUIET_START_HOUR_IRAN
+    end = SIGNAL_QUIET_END_HOUR_IRAN
+    if start == end:
+        return False
+    if start < end:
+        return start <= hour < end
+    return hour >= start or hour < end
 
 
 def log(message):
@@ -6732,6 +6749,9 @@ def process_signal(signal, state, history):
 
     message = None
     if side == "BUY":
+        if is_signal_quiet_hours():
+            log(f"New Spot BUY alert suppressed during Iran quiet hours: {symbol}")
+            return {"sent": False, "duplicate": False, "reason": "IRAN_QUIET_HOURS"}
         existing = positions.get(symbol)
         if isinstance(existing, dict) and str(existing.get("status", "")).upper() in ("OPEN", "PENDING_ENTRY_ALERT"):
             return {"sent": False, "duplicate": False, "reason": "POSITION_ALREADY_OPEN"}
@@ -8905,12 +8925,12 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         context_frames = (df4,)
     else:
         confirm_df = df30
-        confirmation_tf_label = "NOT_REQUIRED" if mode == "TREND" else "30M"
+        confirmation_tf_label = "NOT_REQUIRED" if mode in ("TREND", "BOTTOM_HUNTER") else "30M"
         context_frames = (df4, dfd)
 
     if df1 is None or len(df1) < 60:
         return False, ["required signal timeframe data unavailable"], 0
-    if mode != "TREND" and (confirm_df is None or len(confirm_df) < 35):
+    if mode not in ("TREND", "BOTTOM_HUNTER") and (confirm_df is None or len(confirm_df) < 35):
         return False, ["required confirmation timeframe data unavailable"], 0
 
     r1 = df1.iloc[-1]
@@ -9066,7 +9086,8 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
     # v50: initialize these locals before the confirmation call so a malformed
     # confirmation result or future branch change can never raise an
     # UnboundLocalError such as the LINK failure seen in Run #75.
-    required_confirmations = (0 if mode == "TREND" else (PRO_SELL_MIN_30M_CONFIRMATIONS if side == "SELL" and mode != "BOTTOM_HUNTER" else PRO_MIN_30M_CONFIRMATIONS))
+    # 1H TREND and Bottom Hunter are not hard-gated by 30M confirmation.
+    required_confirmations = (0 if mode in ("TREND", "BOTTOM_HUNTER") else (PRO_SELL_MIN_30M_CONFIRMATIONS if side == "SELL" else PRO_MIN_30M_CONFIRMATIONS))
     if mode == "TREND":
         confirm = {}
         confirmations = 0
@@ -9082,14 +9103,10 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
                 reject.append(f"HTF confirmation insufficient ({confirmations})")
             else:
                 quality += 3
-        elif (not confirm.get("confirmed") or
-              (mode == "BOTTOM_HUNTER" and confirmations < PRO_BOTTOM_MIN_30M_CONFIRMATIONS) or
-              (mode != "BOTTOM_HUNTER" and side == "SELL" and confirmations < required_confirmations)):
-            if mode == "BOTTOM_HUNTER":
-                reject.append(f"30M reversal confirmation insufficient (actual={confirmations}; required>={PRO_BOTTOM_MIN_30M_CONFIRMATIONS})")
-            else:
-                reject.append(f"30M confirmation insufficient (actual={confirmations}; required>={required_confirmations})")
-        else:
+        elif (required_confirmations > 0 and
+              (not confirm.get("confirmed") or confirmations < required_confirmations)):
+            reject.append(f"30M confirmation insufficient (actual={confirmations}; required>={required_confirmations})")
+        elif confirm.get("confirmed"):
             quality += 3
 
     # SOFT/HARD macro context: missing HTF data is tolerated, but an explicit
@@ -9214,13 +9231,16 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         ledger["EMA200_distance"] = _diag_item(ema200_earned, 1, ema200_status, round(ema200_dist_diag,2), f"<={PRO_EMA200_EXTENDED_DISTANCE:.2f}%")
     bb_ok = (not ((side == "BUY" and bb_pos > 0.985) or (side == "SELL" and bb_pos < 0.015))) if mode != "BREAKOUT" else bb_width > 0
     ledger["Bollinger_location"] = _diag_item(1 if bb_ok else 0, 1, "PASS" if bb_ok else "FAIL")
-    conf_required = PRO_BOTTOM_MIN_30M_CONFIRMATIONS if mode == "BOTTOM_HUNTER" else required_confirmations
-    conf_ok = bool(confirm.get("confirmed")) and confirmations >= conf_required
-    if mode in ("4H_SIGNAL", "DAILY_SIGNAL"):
-        conf_ok = bool(confirm.get("confirmed"))
-    if mode == "TREND":
-        ledger["lower_timeframe_confirmation"] = _diag_item(0, 0, "NOT_REQUIRED", 0, "not required for 1H TREND")
+    conf_required = required_confirmations
+    if mode in ("TREND", "BOTTOM_HUNTER"):
+        ledger["lower_timeframe_confirmation"] = _diag_item(
+            0, 0, "NOT_REQUIRED", confirmations,
+            f"not required for 1H {mode}"
+        )
     else:
+        conf_ok = bool(confirm.get("confirmed")) and confirmations >= conf_required
+        if mode in ("4H_SIGNAL", "DAILY_SIGNAL"):
+            conf_ok = bool(confirm.get("confirmed"))
         confirmation_ledger_key = f"{confirmation_tf_label}_confirmation"
         ledger[confirmation_ledger_key] = _diag_item(3 if conf_ok else 0, 3, "PASS" if conf_ok else "FAIL", confirmations, f">={conf_required}")
     ledger["HTF_alignment"] = _diag_item(3 if htf_align >= 2 else (2 if htf_align == 1 else 0), 3, "PASS" if htf_align >= required_htf else "FAIL", htf_align, f">={required_htf}")
@@ -9252,7 +9272,7 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         "required_grade": "A+", "adx": round(adx, 2),
         "volume_ratio": round(volume, 2),
         "confirmation_timeframe": confirmation_tf_label,
-        "confirmation_required": mode != "TREND",
+        "confirmation_required": mode not in ("TREND", "BOTTOM_HUNTER"),
         "confirmations_lower_tf": int(confirmations),
         "required_lower_tf": int(conf_required),
         # Legacy aliases retained for compatibility; new logs use the fields above.
@@ -9809,7 +9829,8 @@ def run_v63_14_3_outcome_boundary_self_test():
     assert any(reason.startswith("score 75 < 90") for reason in reject_reasons)
     assert any("reversal ADX too weak" in reason for reason in reject_reasons)
     assert any("reversal volume below professional minimum" in reason for reason in reject_reasons)
-    assert any("30M reversal confirmation insufficient" in reason for reason in reject_reasons)
+    # 1H Bottom Hunter must not be rejected for missing 30M confirmation.
+    assert not any("30M reversal confirmation insufficient" in reason for reason in reject_reasons)
     assert DEPLOYMENT_ID == "v63.14.15-extended-history-outcome-repair-20261010"
     return True
 
@@ -9906,7 +9927,14 @@ def run_v63_14_7_final_gate_consistency_self_test():
     assert PRO_SELL_MIN_SCORE == 92
     assert PRO_MIN_1H_ADX == 23.0
     assert PRO_MIN_VOLUME_RATIO == 1.35
+    assert PRO_MIN_30M_CONFIRMATIONS == 6
+    assert PRO_SELL_MIN_30M_CONFIRMATIONS == 6
     assert PRO_BOTTOM_MIN_30M_CONFIRMATIONS == 4
+    assert SIGNAL_QUIET_START_HOUR_IRAN == 23
+    assert SIGNAL_QUIET_END_HOUR_IRAN == 7
+    assert is_signal_quiet_hours(datetime(2026, 12, 17, 23, 0, tzinfo=IRAN_TZ))
+    assert is_signal_quiet_hours(datetime(2026, 12, 18, 6, 59, tzinfo=IRAN_TZ))
+    assert not is_signal_quiet_hours(datetime(2026, 12, 18, 7, 0, tzinfo=IRAN_TZ))
     assert DEPLOYMENT_ID == "v63.14.15-extended-history-outcome-repair-20261010"
     return True
 
