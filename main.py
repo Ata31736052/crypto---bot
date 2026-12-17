@@ -90,7 +90,7 @@ PRO_MIN_SCORE = 90
 PRO_SELL_MIN_SCORE = 92
 PRO_SELL_MIN_1H_ADX = 26.0
 PRO_SELL_MIN_VOLUME_RATIO = 1.50
-PRO_SELL_MIN_30M_CONFIRMATIONS = 6
+PRO_SELL_MIN_30M_CONFIRMATIONS = 0  # 1H Spot exit alerts do not require a 30M confirmation gate.
 PRO_BREAKOUT_MIN_SCORE = 90
 PRO_BOTTOM_MIN_SCORE = 90
 PRO_HIGHER_TF_MIN_SCORE = 90
@@ -107,7 +107,7 @@ PRO_MAX_EMA200_DISTANCE = 12.00
 PRO_EMA200_EXTENDED_DISTANCE = 10.00
 PRO_MAX_ATR_PERCENT = 6.00
 # v63.1: RR thresholds are defined once in the ATR/RISK section below.
-PRO_MIN_30M_CONFIRMATIONS = 6
+PRO_MIN_30M_CONFIRMATIONS = 0  # 1H signals do not require a 30M confirmation gate.
 PRO_MIN_HTF_ALIGNMENT = 1
 PRO_SELL_MIN_HTF_ALIGNMENT = 2
 PRO_MAX_RESISTANCE_ROOM_ATR = 0.80
@@ -118,7 +118,7 @@ PRO_MIN_SIDE_SCORE_GAP = 5
 # energy and multi-timeframe confirmation before Telegram delivery.
 PRO_BOTTOM_MIN_ADX = 18.0
 PRO_BOTTOM_MIN_VOLUME_RATIO = 1.00
-PRO_BOTTOM_MIN_30M_CONFIRMATIONS = 4
+PRO_BOTTOM_MIN_30M_CONFIRMATIONS = 0  # Bottom Hunter uses closed 1H structure; 30M is optional context only.
 PRO_BOTTOM_REQUIRE_HTF_ALIGNMENT = 0
 # v63.11: reversal momentum is measured by independent evidence components.
 # Require at least 2 of RSI slope, MACD-histogram slope, and DI direction.
@@ -427,6 +427,10 @@ IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
 # 23. GLOBAL SESSION
 # =========================================================
 
+# Iran-time quiet window for new BUY alerts. Spot exit alerts remain enabled.
+SIGNAL_QUIET_START_HOUR_IRAN = 23
+SIGNAL_QUIET_END_HOUR_IRAN = 7
+
 SESSION = requests.Session()
 
 SESSION.headers.update({
@@ -455,6 +459,19 @@ RUNNING = True
 
 def now_iran():
     return datetime.now(timezone.utc).astimezone(IRAN_TZ)
+
+
+def is_signal_quiet_hours(now=None):
+    """Return True during the Iran-time quiet window for new BUY entries."""
+    current = now or now_iran()
+    hour = current.hour
+    start = SIGNAL_QUIET_START_HOUR_IRAN
+    end = SIGNAL_QUIET_END_HOUR_IRAN
+    if start == end:
+        return False
+    if start < end:
+        return start <= hour < end
+    return hour >= start or hour < end
 
 
 def log(message):
@@ -6732,6 +6749,9 @@ def process_signal(signal, state, history):
 
     message = None
     if side == "BUY":
+        if is_signal_quiet_hours():
+            log(f"New Spot BUY alert suppressed during Iran quiet hours: {symbol}")
+            return {"sent": False, "duplicate": False, "reason": "IRAN_QUIET_HOURS"}
         existing = positions.get(symbol)
         if isinstance(existing, dict) and str(existing.get("status", "")).upper() in ("OPEN", "PENDING_ENTRY_ALERT"):
             return {"sent": False, "duplicate": False, "reason": "POSITION_ALREADY_OPEN"}
@@ -9066,7 +9086,8 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
     # v50: initialize these locals before the confirmation call so a malformed
     # confirmation result or future branch change can never raise an
     # UnboundLocalError such as the LINK failure seen in Run #75.
-    required_confirmations = (0 if mode == "TREND" else (PRO_SELL_MIN_30M_CONFIRMATIONS if side == "SELL" and mode != "BOTTOM_HUNTER" else PRO_MIN_30M_CONFIRMATIONS))
+    # 1H TREND and Bottom Hunter are not hard-gated by 30M confirmation.
+    required_confirmations = (0 if mode in ("TREND", "BOTTOM_HUNTER") else (PRO_SELL_MIN_30M_CONFIRMATIONS if side == "SELL" else PRO_MIN_30M_CONFIRMATIONS))
     if mode == "TREND":
         confirm = {}
         confirmations = 0
@@ -9082,14 +9103,10 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
                 reject.append(f"HTF confirmation insufficient ({confirmations})")
             else:
                 quality += 3
-        elif (not confirm.get("confirmed") or
-              (mode == "BOTTOM_HUNTER" and confirmations < PRO_BOTTOM_MIN_30M_CONFIRMATIONS) or
-              (mode != "BOTTOM_HUNTER" and side == "SELL" and confirmations < required_confirmations)):
-            if mode == "BOTTOM_HUNTER":
-                reject.append(f"30M reversal confirmation insufficient (actual={confirmations}; required>={PRO_BOTTOM_MIN_30M_CONFIRMATIONS})")
-            else:
-                reject.append(f"30M confirmation insufficient (actual={confirmations}; required>={required_confirmations})")
-        else:
+        elif (required_confirmations > 0 and
+              (not confirm.get("confirmed") or confirmations < required_confirmations)):
+            reject.append(f"30M confirmation insufficient (actual={confirmations}; required>={required_confirmations})")
+        elif confirm.get("confirmed"):
             quality += 3
 
     # SOFT/HARD macro context: missing HTF data is tolerated, but an explicit
@@ -9906,7 +9923,14 @@ def run_v63_14_7_final_gate_consistency_self_test():
     assert PRO_SELL_MIN_SCORE == 92
     assert PRO_MIN_1H_ADX == 23.0
     assert PRO_MIN_VOLUME_RATIO == 1.35
-    assert PRO_BOTTOM_MIN_30M_CONFIRMATIONS == 4
+    assert PRO_MIN_30M_CONFIRMATIONS == 0
+    assert PRO_SELL_MIN_30M_CONFIRMATIONS == 0
+    assert PRO_BOTTOM_MIN_30M_CONFIRMATIONS == 0
+    assert SIGNAL_QUIET_START_HOUR_IRAN == 23
+    assert SIGNAL_QUIET_END_HOUR_IRAN == 7
+    assert is_signal_quiet_hours(datetime(2026, 12, 17, 23, 0, tzinfo=IRAN_TZ))
+    assert is_signal_quiet_hours(datetime(2026, 12, 18, 6, 59, tzinfo=IRAN_TZ))
+    assert not is_signal_quiet_hours(datetime(2026, 12, 18, 7, 0, tzinfo=IRAN_TZ))
     assert DEPLOYMENT_ID == "v63.14.15-extended-history-outcome-repair-20261010"
     return True
 
