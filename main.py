@@ -8392,6 +8392,30 @@ def summarize_engine_trace(trace):
             reason = str(entry.get('reason') or entry.get('first_rejection') or 'NO_CANDIDATE_REASON')
         result[engine] = {'stage': stage, 'reason': reason}
         stage_counts[stage] = stage_counts.get(stage, 0) + 1
+
+    # Bottom Hunter is stored under the legacy reversal trace key.
+    # Expose its actual stage and counters without double-counting the engine.
+    reversal = trace.get('reversal') if isinstance(trace.get('reversal'), dict) else {}
+    bh_diag = reversal.get('diagnostic') if isinstance(reversal.get('diagnostic'), dict) else {}
+    bh_rejections = list(reversal.get('professional_rejection') or [])
+    if bh_rejections or safe_int(bh_diag.get('professional_rejected', 0)) > 0:
+        bh_stage = 'PROFESSIONAL_REJECT'
+        bh_reason = ' | '.join(str(x) for x in bh_rejections[:6]) or 'BOTTOM_HUNTER_PROFESSIONAL_GATE_REJECT'
+    elif safe_int(bh_diag.get('risk_rejected', 0)) > 0:
+        bh_stage, bh_reason = 'RISK_REJECT', 'BOTTOM_HUNTER_RISK_LEVELS_REJECTED'
+    elif reversal.get('candidate'):
+        bh_stage, bh_reason = 'CANDIDATE', 'CANDIDATE_REACHED_GATE'
+    else:
+        bh_stage = 'GENERATION_REJECT'
+        active = [(str(k), safe_int(v)) for k, v in bh_diag.items()
+                  if safe_int(v) > 0 and k not in ('final_passed', 'risk_valid')]
+        bh_reason = ', '.join(f'{k}={v}' for k, v in sorted(active)) or str(reversal.get('reason') or 'NO_BOTTOM_HUNTER_DIAGNOSTIC')
+    result['bottom_hunter'] = {
+        'stage': bh_stage,
+        'reason': bh_reason,
+        'diagnostic_counts': {str(k): safe_int(v) for k, v in bh_diag.items()
+                              if safe_int(v) > 0},
+    }
     raw_htf = trace.get('higher_tf') if isinstance(trace.get('higher_tf'), dict) else {}
     htf = {}
     for tf in ('4h', '1d'):
@@ -8450,6 +8474,16 @@ def run_v63_14_9_engine_rejection_trace_self_test():
     })
     assert sample['trend']['stage'] == 'NO_CANDIDATE'
     assert sample['reversal']['stage'] == 'PROFESSIONAL_REJECT'
+    assert sample['bottom_hunter']['stage'] == 'PROFESSIONAL_REJECT'
+    assert sample['bottom_hunter']['reason'] == 'BOTTOM_HUNTER_PROFESSIONAL_GATE_REJECT'
+    sample_no_bh = summarize_engine_trace({
+        'reversal': {'candidate': False, 'reason': 'NO_REVERSAL_CANDIDATE',
+                     'diagnostic': {'data_ready': 1, 'near_low': 1,
+                                    'no_reversal_evidence': 1}},
+    })
+    assert sample_no_bh['bottom_hunter']['stage'] == 'GENERATION_REJECT'
+    assert 'no_reversal_evidence=1' in sample_no_bh['bottom_hunter']['reason']
+    assert sample_no_bh['stage_counts']['GENERATION_REJECT'] == 1
     assert sample['higher_tf']['4h']['stage'] == 'SCORE_REJECT'
     assert sample['higher_tf']['1d']['stage'] == 'DATA_REJECT'
     assert PRO_MIN_SCORE == 90 and PRO_HIGHER_TF_MIN_SCORE == 90
