@@ -8789,10 +8789,10 @@ def _price_action_professional_quality_gate(signal, data, btc_regime=None):
         reject.append(f"TP2 R:R too low ({rr2:.2f})")
     adx = safe_float(row.get("adx"), 0.0)
     volume = safe_float(row.get("volume_ratio"), 0.0)
-    if adx <= 0:
-        reject.append("ADX evidence unavailable")
-    if volume <= 0:
-        reject.append("volume evidence unavailable")
+    # ADX and relative volume are corroborating indicators, not availability
+    # gates. Missing indicator columns must not veto a structurally valid PA
+    # setup; when present, their directional/expansion evidence still earns
+    # quality points below. The PA engine's own closed-candle evidence is used.
 
     quality = 2 * sum(bool(evidence.get(key)) for key in required)
     zone_ok = bool(evidence.get("fair_value_gap") or evidence.get("order_block"))
