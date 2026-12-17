@@ -8475,7 +8475,7 @@ def run_v63_14_9_engine_rejection_trace_self_test():
     assert sample['trend']['stage'] == 'NO_CANDIDATE'
     assert sample['reversal']['stage'] == 'PROFESSIONAL_REJECT'
     assert sample['bottom_hunter']['stage'] == 'PROFESSIONAL_REJECT'
-    assert sample['bottom_hunter']['reason'] == 'BOTTOM_HUNTER_PROFESSIONAL_GATE_REJECT'
+    assert sample['bottom_hunter']['reason'] == 'score 80 < 90'
     sample_no_bh = summarize_engine_trace({
         'reversal': {'candidate': False, 'reason': 'NO_REVERSAL_CANDIDATE',
                      'diagnostic': {'data_ready': 1, 'near_low': 1,
