@@ -72,19 +72,37 @@ class TrendConfirmationIsolationTests(unittest.TestCase):
         self.assertIn("not required", main.format_confirmation_diagnostic(breakdown).lower())
         self.assertFalse(any("30m confirmation" in r.lower() for r in signal.get("reasons", [])))
 
-    def test_breakout_and_bottom_hunter_still_require_confirmation_data(self):
+    def test_breakout_requires_confirmation_but_bottom_hunter_does_not(self):
         frame = make_1h_frame()
-        for mode in ("BREAKOUT", "BOTTOM_HUNTER"):
-            with self.subTest(mode=mode):
-                signal = {
-                    "signal": "BUY", "signal_mode": mode, "signal_timeframe": "1h",
-                    "score": 100, "rr_tp1": main.TP1_RR, "rr_tp2": main.TP2_RR,
-                }
-                passed, reasons, _ = main.professional_signal_quality_gate(
-                    signal, {"1h": frame, "30m": None}, {"combined": "NEUTRAL"}
-                )
-                self.assertFalse(passed)
-                self.assertIn("required confirmation timeframe data unavailable", reasons)
+        breakout = {
+            "signal": "BUY", "signal_mode": "BREAKOUT", "signal_timeframe": "1h",
+            "score": 100, "rr_tp1": main.TP1_RR, "rr_tp2": main.TP2_RR,
+        }
+        passed, reasons, _ = main.professional_signal_quality_gate(
+            breakout, {"1h": frame, "30m": None}, {"combined": "NEUTRAL"}
+        )
+        self.assertFalse(passed)
+        self.assertIn("required confirmation timeframe data unavailable", reasons)
+
+        bottom_hunter = {
+            "signal": "BUY", "signal_mode": "BOTTOM_HUNTER", "signal_timeframe": "1h",
+            "score": 100, "rr_tp1": main.TP1_RR, "rr_tp2": main.TP2_RR,
+        }
+        main.professional_signal_quality_gate(
+            bottom_hunter, {"1h": frame, "30m": None}, {"combined": "NEUTRAL"}
+        )
+        self.assertNotIn(
+            "required confirmation timeframe data unavailable",
+            bottom_hunter.get("professional_reject_reasons", []),
+        )
+        breakdown = bottom_hunter["professional_quality_breakdown"]
+        self.assertIs(breakdown["confirmation_required"], False)
+        self.assertEqual(breakdown["confirmation_timeframe"], "NOT_REQUIRED")
+        self.assertEqual(breakdown["required_lower_tf"], 0)
+        self.assertEqual(
+            breakdown["component_ledger"]["lower_timeframe_confirmation"]["status"],
+            "NOT_REQUIRED",
+        )
 
     def test_btc_combines_bullish_bearish_and_neutral_regimes_and_keeps_mixed_states(self):
         bullish = {"regime": "BULLISH", "score": 4, "bullish": True, "bearish": False}
