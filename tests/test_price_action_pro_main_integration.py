@@ -98,6 +98,27 @@ class PriceActionMainIntegrationTests(unittest.TestCase):
         self.assertEqual(signal["professional_quality_breakdown"]["required_30m"], 0)
         self.assertEqual(signal["professional_quality_breakdown"]["required_htf_alignment"], 0)
 
+    def test_price_action_gate_keeps_score_and_does_not_hard_reject_missing_adx_volume(self):
+        frame = make_frame().drop(columns=["adx", "volume_ratio"])
+        evidence = make_candidate()["evidence"].copy()
+        evidence["volume_expansion"] = False
+        signal = {
+            "signal": "BUY",
+            "signal_mode": "PRICE_ACTION_PRO",
+            "score": 94,
+            "rr_tp1": 1.8,
+            "rr_tp2": 2.4,
+            "price_action_evidence": evidence,
+            "reasons": [],
+        }
+        passed, reasons, _ = main.professional_signal_quality_gate(
+            signal, {"1h": frame}, None
+        )
+        self.assertTrue(passed, reasons)
+        self.assertEqual(signal["score"], 94)
+        self.assertEqual(signal["professional_quality_breakdown"]["raw_score"], 94)
+        self.assertEqual(signal["professional_quality_breakdown"]["confirmation_required"], False)
+
     def test_analyze_one_symbol_selects_price_action_without_30m(self):
         frame = make_frame()
         data = {"1h": frame, "30m": None, "4h": None, "1d": None}
