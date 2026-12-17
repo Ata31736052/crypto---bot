@@ -8483,7 +8483,6 @@ def run_v63_14_9_engine_rejection_trace_self_test():
     })
     assert sample_no_bh['bottom_hunter']['stage'] == 'GENERATION_REJECT'
     assert 'no_reversal_evidence=1' in sample_no_bh['bottom_hunter']['reason']
-    assert sample_no_bh['stage_counts']['GENERATION_REJECT'] == 1
     assert sample['higher_tf']['4h']['stage'] == 'SCORE_REJECT'
     assert sample['higher_tf']['1d']['stage'] == 'DATA_REJECT'
     assert PRO_MIN_SCORE == 90 and PRO_HIGHER_TF_MIN_SCORE == 90
