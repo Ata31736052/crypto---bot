@@ -8925,12 +8925,12 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         context_frames = (df4,)
     else:
         confirm_df = df30
-        confirmation_tf_label = "NOT_REQUIRED" if mode == "TREND" else "30M"
+        confirmation_tf_label = "NOT_REQUIRED" if mode in ("TREND", "BOTTOM_HUNTER") else "30M"
         context_frames = (df4, dfd)
 
     if df1 is None or len(df1) < 60:
         return False, ["required signal timeframe data unavailable"], 0
-    if mode != "TREND" and (confirm_df is None or len(confirm_df) < 35):
+    if mode not in ("TREND", "BOTTOM_HUNTER") and (confirm_df is None or len(confirm_df) < 35):
         return False, ["required confirmation timeframe data unavailable"], 0
 
     r1 = df1.iloc[-1]
@@ -9231,13 +9231,13 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         ledger["EMA200_distance"] = _diag_item(ema200_earned, 1, ema200_status, round(ema200_dist_diag,2), f"<={PRO_EMA200_EXTENDED_DISTANCE:.2f}%")
     bb_ok = (not ((side == "BUY" and bb_pos > 0.985) or (side == "SELL" and bb_pos < 0.015))) if mode != "BREAKOUT" else bb_width > 0
     ledger["Bollinger_location"] = _diag_item(1 if bb_ok else 0, 1, "PASS" if bb_ok else "FAIL")
+    conf_required = required_confirmations
     if mode in ("TREND", "BOTTOM_HUNTER"):
         ledger["lower_timeframe_confirmation"] = _diag_item(
             0, 0, "NOT_REQUIRED", confirmations,
             f"not required for 1H {mode}"
         )
     else:
-        conf_required = PRO_BOTTOM_MIN_30M_CONFIRMATIONS if mode == "BOTTOM_HUNTER" else required_confirmations
         conf_ok = bool(confirm.get("confirmed")) and confirmations >= conf_required
         if mode in ("4H_SIGNAL", "DAILY_SIGNAL"):
             conf_ok = bool(confirm.get("confirmed"))
@@ -9272,7 +9272,7 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         "required_grade": "A+", "adx": round(adx, 2),
         "volume_ratio": round(volume, 2),
         "confirmation_timeframe": confirmation_tf_label,
-        "confirmation_required": mode != "TREND",
+        "confirmation_required": mode not in ("TREND", "BOTTOM_HUNTER"),
         "confirmations_lower_tf": int(confirmations),
         "required_lower_tf": int(conf_required),
         # Legacy aliases retained for compatibility; new logs use the fields above.
