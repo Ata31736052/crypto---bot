@@ -9231,13 +9231,16 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         ledger["EMA200_distance"] = _diag_item(ema200_earned, 1, ema200_status, round(ema200_dist_diag,2), f"<={PRO_EMA200_EXTENDED_DISTANCE:.2f}%")
     bb_ok = (not ((side == "BUY" and bb_pos > 0.985) or (side == "SELL" and bb_pos < 0.015))) if mode != "BREAKOUT" else bb_width > 0
     ledger["Bollinger_location"] = _diag_item(1 if bb_ok else 0, 1, "PASS" if bb_ok else "FAIL")
-    conf_required = PRO_BOTTOM_MIN_30M_CONFIRMATIONS if mode == "BOTTOM_HUNTER" else required_confirmations
-    conf_ok = bool(confirm.get("confirmed")) and confirmations >= conf_required
-    if mode in ("4H_SIGNAL", "DAILY_SIGNAL"):
-        conf_ok = bool(confirm.get("confirmed"))
-    if mode == "TREND":
-        ledger["lower_timeframe_confirmation"] = _diag_item(0, 0, "NOT_REQUIRED", 0, "not required for 1H TREND")
+    if mode in ("TREND", "BOTTOM_HUNTER"):
+        ledger["lower_timeframe_confirmation"] = _diag_item(
+            0, 0, "NOT_REQUIRED", confirmations,
+            f"not required for 1H {mode}"
+        )
     else:
+        conf_required = PRO_BOTTOM_MIN_30M_CONFIRMATIONS if mode == "BOTTOM_HUNTER" else required_confirmations
+        conf_ok = bool(confirm.get("confirmed")) and confirmations >= conf_required
+        if mode in ("4H_SIGNAL", "DAILY_SIGNAL"):
+            conf_ok = bool(confirm.get("confirmed"))
         confirmation_ledger_key = f"{confirmation_tf_label}_confirmation"
         ledger[confirmation_ledger_key] = _diag_item(3 if conf_ok else 0, 3, "PASS" if conf_ok else "FAIL", confirmations, f">={conf_required}")
     ledger["HTF_alignment"] = _diag_item(3 if htf_align >= 2 else (2 if htf_align == 1 else 0), 3, "PASS" if htf_align >= required_htf else "FAIL", htf_align, f">={required_htf}")
@@ -9826,7 +9829,8 @@ def run_v63_14_3_outcome_boundary_self_test():
     assert any(reason.startswith("score 75 < 90") for reason in reject_reasons)
     assert any("reversal ADX too weak" in reason for reason in reject_reasons)
     assert any("reversal volume below professional minimum" in reason for reason in reject_reasons)
-    assert any("30M reversal confirmation insufficient" in reason for reason in reject_reasons)
+    # 1H Bottom Hunter must not be rejected for missing 30M confirmation.
+    assert not any("30M reversal confirmation insufficient" in reason for reason in reject_reasons)
     assert DEPLOYMENT_ID == "v63.14.15-extended-history-outcome-repair-20261010"
     return True
 
