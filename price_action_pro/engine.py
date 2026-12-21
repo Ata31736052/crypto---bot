@@ -305,7 +305,10 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             body_k = abs(candle["close"] - candle["open"])
             close_loc = (candle["close"] - candle["low"]) / span_k if span_k > 0 else 0.5
             directional = candle["close"] > candle["open"] if bullish else candle["close"] < candle["open"]
-            displacement = directional and body_k >= atr_k * CONFIG["displacement_atr_multiple"] and (
+            # A later displacement must still close beyond the CHoCH level;
+            # otherwise a failed structure break could be revived by a separate
+            # impulse candle on the wrong side of the broken swing.
+            displacement = structure and directional and body_k >= atr_k * CONFIG["displacement_atr_multiple"] and (
                 close_loc >= 0.70 if bullish else close_loc <= 0.30
             )
             if displacement:
