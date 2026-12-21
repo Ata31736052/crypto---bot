@@ -337,7 +337,7 @@ class PriceActionProTests(unittest.TestCase):
 
     def test_no_buy_without_liquidity_sweep(self):
         data, swings = self._synthetic_buy_fixture()
-        data[90] = {"open": 100.2, "high": 100.8, "low": 100.01, "close": 100.5, "volume": 100.0}
+        data[90] = {"open": 100.2, "high": 100.8, "low": 100.11, "close": 100.5, "volume": 100.0}
         self.assertIsNone(self._analyze_synthetic_fixture(data, swings))
 
     def test_no_buy_without_pullback_zone_reclaim(self):
