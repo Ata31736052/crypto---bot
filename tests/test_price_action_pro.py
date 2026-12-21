@@ -322,9 +322,30 @@ class PriceActionProTests(unittest.TestCase):
         ):
             return analyze("ETHUSDT", data, data, data)
 
+    def test_choch_can_precede_displacement_within_bounded_window(self):
+        data, swings = self._synthetic_buy_fixture()
+        # Candle 92 closes above the opposing swing but is deliberately weak;
+        # candle 93 supplies the required directional displacement.
+        data[92] = {"open": 102.9, "high": 103.4, "low": 102.7, "close": 103.2, "volume": 100.0}
+        candidate = self._analyze_synthetic_fixture(data, swings)
+        self.assertIsNotNone(candidate)
+        self.assertEqual(candidate["choch_index"], 92)
+        self.assertEqual(candidate["displacement_index"], 93)
+
+    def test_choch_displacement_delay_is_bounded(self):
+        self.assertEqual(CONFIG["choch_to_displacement_window"], 3)
+        data, swings = self._synthetic_buy_fixture()
+        # CHoCH occurs at 92. Move displacement to 96, four candles later.
+        data[92] = {"open": 102.9, "high": 103.4, "low": 102.7, "close": 103.2, "volume": 100.0}
+        data[93] = {"open": 103.2, "high": 103.5, "low": 103.0, "close": 103.3, "volume": 100.0}
+        data[94] = {"open": 103.3, "high": 103.6, "low": 103.1, "close": 103.4, "volume": 100.0}
+        data[95] = {"open": 103.4, "high": 103.7, "low": 103.2, "close": 103.5, "volume": 100.0}
+        data[96] = {"open": 103.5, "high": 107.0, "low": 103.5, "close": 106.5, "volume": 100.0}
+        self.assertIsNone(self._analyze_synthetic_fixture(data, swings))
+
     def test_no_buy_without_liquidity_sweep(self):
         data, swings = self._synthetic_buy_fixture()
-        data[90] = {"open": 100.2, "high": 100.8, "low": 100.01, "close": 100.5, "volume": 100.0}
+        data[90] = {"open": 100.2, "high": 100.8, "low": 100.11, "close": 100.5, "volume": 100.0}
         self.assertIsNone(self._analyze_synthetic_fixture(data, swings))
 
     def test_no_buy_without_pullback_zone_reclaim(self):
