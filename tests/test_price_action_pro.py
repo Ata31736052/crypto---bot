@@ -334,6 +334,14 @@ class PriceActionProTests(unittest.TestCase):
 
     def test_choch_displacement_delay_is_bounded(self):
         self.assertEqual(CONFIG["choch_to_displacement_window"], 3)
+        data, swings = self._synthetic_buy_fixture()
+        # CHoCH occurs at 92. Move displacement to 96, four candles later.
+        data[92] = {"open": 102.9, "high": 103.4, "low": 102.7, "close": 103.2, "volume": 100.0}
+        data[93] = {"open": 103.2, "high": 103.5, "low": 103.0, "close": 103.3, "volume": 100.0}
+        data[94] = {"open": 103.3, "high": 103.6, "low": 103.1, "close": 103.4, "volume": 100.0}
+        data[95] = {"open": 103.4, "high": 103.7, "low": 103.2, "close": 103.5, "volume": 100.0}
+        data[96] = {"open": 103.5, "high": 107.0, "low": 103.5, "close": 106.5, "volume": 100.0}
+        self.assertIsNone(self._analyze_synthetic_fixture(data, swings))
 
     def test_no_buy_without_liquidity_sweep(self):
         data, swings = self._synthetic_buy_fixture()
