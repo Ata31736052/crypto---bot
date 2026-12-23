@@ -201,9 +201,9 @@
       "sent_at": "2026-12-08T06:01:23.816541+03:30"
     }
   },
-  "total_scans": 1159,
+  "total_scans": 1160,
   "total_signals": 492,
-  "last_scan": "2026-12-23T18:01:18.164974+03:30",
+  "last_scan": "2026-12-23T19:01:33.417822+03:30",
   "state_schema_version": 2,
   "spot_positions": {
     "PAXG": {
