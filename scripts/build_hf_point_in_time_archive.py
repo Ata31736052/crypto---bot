@@ -104,9 +104,9 @@ def main():
       GROUP BY symbol, date_trunc('hour', open_time)
       ORDER BY symbol, open_time
     """)
-    con.execute("COPY (SELECT * FROM hourly) TO ? (HEADER, DELIMITER ',')", [str(out / "all_spot_1h.csv")])
-    # Split compact output by symbol for the existing independent replay.
-    frame = pd.read_csv(out / "all_spot_1h.csv", parse_dates=["open_time","close_time"])
+    # The selected union is capped at max_symbols per daily snapshot, so this
+    # hourly warm-up table remains compact enough to materialize in the runner.
+    frame = con.execute("SELECT * FROM hourly").df()
     for symbol, group in frame.groupby("symbol", sort=True):
         group.drop(columns=["symbol"]).to_csv(candle_dir / f"{symbol}.csv", index=False)
     metadata = {
