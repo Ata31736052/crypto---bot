@@ -55,7 +55,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install research dependencies
-        run: python -m pip install numpy pandas requests duckdb
+        run: python -m pip install numpy pandas requests duckdb>=1.4
       - name: Build point-in-time Spot universe and hourly archive
         run: |
           python scripts/build_hf_point_in_time_archive.py --days "$PA_DAYS" --max-symbols "$PA_MAX_SYMBOLS" --end-utc "$PA_END_UTC" --out data
