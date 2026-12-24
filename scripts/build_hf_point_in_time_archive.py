@@ -15,7 +15,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-DATASET = "hf://datasets/ismatsamadov/binance-usdt-archive/spot_klines_1m/*.parquet"
+DATASET = "hf://datasets/ismatsamadov/binance-usdt-archive@37b3765/spot_klines_1m/**/*.parquet"
 
 def main():
     parser = argparse.ArgumentParser()
@@ -38,8 +38,8 @@ def main():
     manifest = out / "point_in_time_universe.csv"
 
     con = duckdb.connect()
-    con.execute("INSTALL hf FROM community")
-    con.execute("LOAD hf")
+    con.execute("INSTALL httpfs")
+    con.execute("LOAD httpfs")
     source = DATASET.replace("'", "''")
     # The archive is partitioned one Parquet file per Spot symbol. The first
     # scan only needs the replay window plus one preceding UTC day.
