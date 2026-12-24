@@ -32,8 +32,8 @@ def load_point_in_time_universe(path, min_quote_volume, max_symbols):
                 if stamp.tzinfo is None: raise ValueError("timestamp must include Z or UTC offset")
                 stamp = stamp.tz_convert("UTC")
                 symbol = str(row["symbol"]).strip().upper()
-                if not symbol.endswith("USDT") or symbol == "BTCUSDT":
-                    raise ValueError(f"not an eligible non-BTC USDT pair: {symbol!r}")
+                if not symbol.endswith("USDT"):
+                    raise ValueError(f"not a USDT pair: {symbol!r}")
                 volume = float(row["quote_volume_24h_usdt"])
                 if not math.isfinite(volume) or volume < 0: raise ValueError("quote volume must be finite and non-negative")
                 allowed = _parse_bool(row["spot_trading_allowed"])
@@ -45,7 +45,7 @@ def load_point_in_time_universe(path, min_quote_volume, max_symbols):
     snapshots = []
     for stamp in sorted(grouped):
         eligible = [(symbol, volume) for symbol, (volume, allowed) in grouped[stamp].items()
-                    if allowed and volume >= float(min_quote_volume)]
+                    if allowed and symbol != "BTCUSDT" and volume >= float(min_quote_volume)]
         eligible.sort(key=lambda item: (-item[1], item[0]))
         snapshots.append((stamp, tuple(symbol for symbol, _ in eligible[:int(max_symbols)])))
     return snapshots
@@ -59,8 +59,11 @@ def validate_snapshot_coverage(snapshots, start, end, max_gap_hours=26):
     stamps = [item[0] for item in snapshots]
     max_gap = pd.Timedelta(hours=max_gap_hours)
     if stamps[0] > start: raise ValueError(f"Universe manifest starts after replay window: {stamps[0]} > {start}")
-    if end - stamps[-1] > max_gap: raise ValueError(f"Universe manifest is stale at replay end: last snapshot {stamps[-1]}")
-    for left, right in zip(stamps, stamps[1:]):
+    completed = [stamp for stamp in stamps if stamp <= end]
+    if not completed: raise ValueError("Universe manifest has no snapshot at or before replay end")
+    if end - completed[-1] > max_gap: raise ValueError(f"Universe manifest is stale at replay end: last usable snapshot {completed[-1]}")
+    relevant = [stamp for stamp in stamps if stamp <= end]
+    for left, right in zip(relevant, relevant[1:]):
         if right - left > max_gap: raise ValueError(f"Universe manifest gap exceeds {max_gap_hours}h: {left} -> {right}")
     return True
 
