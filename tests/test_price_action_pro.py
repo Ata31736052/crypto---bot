@@ -439,12 +439,12 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\\n"
-                "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\\n"
-                "2026-12-01T00:00:00Z,SOLUSDT,8000000,true\\n"
-                "2026-12-01T00:00:00Z,BTCUSDT,50000000,true\\n"
-                "2026-12-01T00:00:00Z,LOWUSDT,1000000,true\\n"
-                "2026-12-01T00:00:00Z,NOUSDT,9000000,false\\n",
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\n"
+                "2026-12-01T00:00:00Z,SOLUSDT,8000000,true\n"
+                "2026-12-01T00:00:00Z,BTCUSDT,50000000,true\n"
+                "2026-12-01T00:00:00Z,LOWUSDT,1000000,true\n"
+                "2026-12-01T00:00:00Z,NOUSDT,9000000,false\n",
                 encoding="utf-8"
             )
             snapshots=replay.load_point_in_time_universe(path,5_000_000,1)
@@ -457,9 +457,9 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\\n"
-                "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\\n"
-                "2026-12-03T00:00:00Z,ETHUSDT,9000000,true\\n",
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\n"
+                "2026-12-03T00:00:00Z,ETHUSDT,9000000,true\n",
                 encoding="utf-8"
             )
             snapshots=replay.load_point_in_time_universe(path,5_000_000,10)
@@ -472,9 +472,9 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\\n"
-                "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\\n"
-                "2026-12-02T00:00:00Z,SOLUSDT,9000000,true\\n",
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\n"
+                "2026-12-02T00:00:00Z,SOLUSDT,9000000,true\n",
                 encoding="utf-8"
             )
             snapshots=replay.load_point_in_time_universe(path,5_000_000,10)
@@ -487,8 +487,8 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\\n"
-                "2026-12-01 00:00:00,ETHUSDT,9000000,true\\n",
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "2026-12-01 00:00:00,ETHUSDT,9000000,true\n",
                 encoding="utf-8"
             )
             with self.assertRaises(ValueError):
