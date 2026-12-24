@@ -439,7 +439,7 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,observed_spot_trading\n"
                 "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\n"
                 "2026-12-01T00:00:00Z,SOLUSDT,8000000,true\n"
                 "2026-12-01T00:00:00Z,BTCUSDT,50000000,true\n"
@@ -457,7 +457,7 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,observed_spot_trading\n"
                 "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\n"
                 "2026-12-03T00:00:00Z,ETHUSDT,9000000,true\n",
                 encoding="utf-8"
@@ -472,7 +472,7 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,observed_spot_trading\n"
                 "2026-12-01T00:00:00Z,ETHUSDT,9000000,true\n"
                 "2026-12-02T00:00:00Z,SOLUSDT,9000000,true\n",
                 encoding="utf-8"
@@ -487,7 +487,7 @@ class PriceActionProTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"universe.csv"
             path.write_text(
-                "snapshot_time_utc,symbol,quote_volume_24h_usdt,spot_trading_allowed\n"
+                "snapshot_time_utc,symbol,quote_volume_24h_usdt,observed_spot_trading\n"
                 "2026-12-01 00:00:00,ETHUSDT,9000000,true\n",
                 encoding="utf-8"
             )
