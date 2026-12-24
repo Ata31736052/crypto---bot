@@ -9,6 +9,7 @@ import pandas as pd
 import numpy as np
 from price_action_pro.config import CONFIG
 from price_action_pro.engine import analyze
+from point_in_time_universe import load_point_in_time_universe, validate_snapshot_coverage, active_symbols_at, all_manifest_symbols
 
 # Controlled research-only sensitivity inputs. Defaults preserve the validated strategy.
 PA_DISPLACEMENT_ATR=float(os.getenv("PA_DISPLACEMENT_ATR", str(CONFIG["displacement_atr_multiple"])))
@@ -55,14 +56,6 @@ def get_json(url,params=None):
         r.raise_for_status()
         return r.json()
     raise RuntimeError("Binance rate limit retry exhausted")
-
-def universe():
-    info=get_json(BASE+"/api/v3/exchangeInfo")
-    allowed={x["symbol"] for x in info["symbols"] if x.get("status")=="TRADING" and x.get("quoteAsset")=="USDT" and x.get("isSpotTradingAllowed",True)}
-    tickers=get_json(BASE+"/api/v3/ticker/24hr")
-    rows=[x for x in tickers if x.get("symbol") in allowed and not x["symbol"].startswith("BTC") and float(x.get("quoteVolume",0))>=CONFIG["minimum_24h_quote_volume_usdt"]]
-    rows.sort(key=lambda x:float(x["quoteVolume"]),reverse=True)
-    return [x["symbol"] for x in rows[:MAX_SYMBOLS]], rows
 
 def fetch_1h(symbol,start_ms,end_ms):
     rows=[]; cursor=start_ms
@@ -253,16 +246,31 @@ def main():
     end=datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)
     start=end-timedelta(days=DAYS+260)
     end_ms=int(end.timestamp()*1000); start_ms=int(start.timestamp()*1000)
-    symbols,tickers=universe()
-    (OUT/"universe_snapshot.json").write_text(json.dumps({"captured_at":end.isoformat(),"symbols":symbols,"selection":"current top quote-volume USDT Spot universe; BTC excluded; survivorship bias applies"},indent=2))
-    print(f"UNIVERSE symbols={len(symbols)} window={DAYS}d start={start.isoformat()} end={end.isoformat()}",flush=True)
-    datasets={}; events=[]; errors=[]; sell_alerts={}; gate_counts={}
     cutoff=pd.Timestamp(end-timedelta(days=DAYS))
+    manifest_path=os.getenv("PA_UNIVERSE_MANIFEST","data/point_in_time_universe.csv")
+    universe_snapshots=load_point_in_time_universe(manifest_path,CONFIG["minimum_24h_quote_volume_usdt"],MAX_SYMBOLS)
+    validate_snapshot_coverage(universe_snapshots,cutoff,pd.Timestamp(end))
+    symbols=all_manifest_symbols(universe_snapshots)
+    if not symbols:
+        raise RuntimeError("Point-in-time manifest contains no eligible symbols after Spot/volume/BTC filters.")
+    (OUT/"universe_snapshot.json").write_text(json.dumps({
+        "manifest_path":manifest_path,"snapshot_count":len(universe_snapshots),
+        "first_snapshot_utc":universe_snapshots[0][0].isoformat(),
+        "last_snapshot_utc":universe_snapshots[-1][0].isoformat(),
+        "symbols_union":symbols,
+        "selection":"point-in-time snapshots; per-snapshot Spot eligibility and 24h quote-volume ranking; BTCUSDT excluded",
+        "max_symbols_per_snapshot":MAX_SYMBOLS,
+        "minimum_24h_quote_volume_usdt":CONFIG["minimum_24h_quote_volume_usdt"],
+        "snapshot_max_age_hours":26,
+        "survivorship_bias_status":"MITIGATED_TO_EXTENT_MANIFEST_IS_COMPLETE_AND_ACCURATE"
+    },indent=2))
+    print(f"UNIVERSE point_in_time_symbols={len(symbols)} snapshots={len(universe_snapshots)} window={DAYS}d start={cutoff.isoformat()} end={end.isoformat()}",flush=True)
+    datasets={}; events=[]; errors=[]; sell_alerts={}; gate_counts={}
     for n,symbol in enumerate(symbols,1):
         try:
             d=fetch_1h(symbol,start_ms,end_ms)
-            if len(d)<DAYS*24+200:
-                errors.append({"symbol":symbol,"error":"insufficient_history","bars":len(d)}); continue
+            if len(d)<MINIMUM_BARS:
+                errors.append({"symbol":symbol,"error":"insufficient_history_for_minimum_bars","bars":len(d)}); continue
             h4=resample_context(d,"4h"); d1=resample_context(d,"1D")
             # Convert once; the canonical engine receives only candles available
             # at each decision point, never a future slice.
@@ -273,6 +281,8 @@ def main():
             sells=set(); seen=set()
             for i in range(max(first,MINIMUM_BARS),len(d)-1):
                 ts=d.open_time.iloc[i]
+                if symbol not in active_symbols_at(universe_snapshots,ts):
+                    continue
                 # Conservative HTF availability: include only context bars
                 # fully closed before this 1H decision candle began.
                 ix4=completed_context_index(h4,ts,"4h")
