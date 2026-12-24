@@ -58,6 +58,19 @@ def get_json(url,params=None):
     raise RuntimeError("Binance rate limit retry exhausted")
 
 def fetch_1h(symbol,start_ms,end_ms):
+    local_dir=os.getenv("PA_LOCAL_KLINES_DIR")
+    if local_dir:
+        path=Path(local_dir)/f"{symbol}.csv"
+        if not path.is_file():
+            return pd.DataFrame()
+        d=pd.read_csv(path,parse_dates=["open_time","close_time"])
+        d["open_time"]=pd.to_datetime(d.open_time,utc=True)
+        d["close_time"]=pd.to_datetime(d.close_time,utc=True)
+        d=d[(d.open_time.astype("int64")//1_000_000>=start_ms)&(d.open_time.astype("int64")//1_000_000<end_ms)].copy()
+        for c in ("open","high","low","close","volume"):
+            d[c]=pd.to_numeric(d[c],errors="coerce")
+        d=d.dropna(subset=["open","high","low","close","volume"]).sort_values("open_time").drop_duplicates("open_time")
+        return d.reset_index(drop=True)
     rows=[]; cursor=start_ms
     while cursor<end_ms:
         batch=get_json(BASE+"/api/v3/klines",{"symbol":symbol,"interval":"1h","startTime":cursor,"endTime":end_ms,"limit":1000})
@@ -243,7 +256,11 @@ def simulate_trade(symbol,entry,stop,after,df,sell_signal_indices,qty):
     return realized-fees,fees,exit_reason,tp1,exit_index
 
 def main():
-    end=datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)
+    configured_end=os.getenv("PA_END_UTC")
+    end=(pd.Timestamp(configured_end).to_pydatetime() if configured_end else datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0))
+    if end.tzinfo is None:
+        raise ValueError("PA_END_UTC must include Z or an explicit UTC offset")
+    end=end.astimezone(timezone.utc).replace(minute=0,second=0,microsecond=0)
     start=end-timedelta(days=DAYS+260)
     end_ms=int(end.timestamp()*1000); start_ms=int(start.timestamp()*1000)
     cutoff=pd.Timestamp(end-timedelta(days=DAYS))
