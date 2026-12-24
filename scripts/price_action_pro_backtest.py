@@ -322,7 +322,46 @@ def main():
         trades.append({"symbol":symbol,"side":"BUY","signal_time":event["time"].isoformat(),"entry_time":d.open_time.iloc[i+1].isoformat(),"exit_time":exit_time.isoformat(),"entry":entry,"stop":stop,"qty":qty,"score":setup["score"],"volume_ratio":setup["volume_ratio"],"bias4h":setup["bias4"],"bias1d":setup["bias1d"],"sweep_time":d.open_time.iloc[setup["sweep_index"]].isoformat(),"choch_time":d.open_time.iloc[setup["choch_index"]].isoformat(),"pnl_net":pnl,"fees":fees,"exit_reason":reason,"tp1_hit":tp1,"equity_after":portfolio})
     wins=[t for t in trades if t["pnl_net"]>0]; losses=[t for t in trades if t["pnl_net"]<=0]
     gross_win=sum(t["pnl_net"] for t in wins); gross_loss=abs(sum(t["pnl_net"] for t in losses))
-    summary={"strategy":"Spot long-only sequential sweep-CHoCH-displacement-pullback; bearish PA used only as inventory exit","days":DAYS,"displacement_atr_multiple":PA_DISPLACEMENT_ATR,"sweep_lookback":PA_SWEEP_LOOKBACK,"symbols_requested":len(symbols),"symbols_with_history":len(datasets),"buy_candidates":sum(1 for e in events if e["side"]=="BUY"),"sell_exit_candidates":sum(1 for e in events if e["side"]=="SELL"),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"price_action_sell_exit_count":sum(t["exit_reason"]=="PRICE_ACTION_SELL" for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"portfolio_model":"single concurrent Spot position; shared equity; events chronologically sorted","universe_selection":"current top-volume USDT Spot symbols, BTC excluded; survivorship bias","errors":errors,"diagnostic_gate_counts":gate_counts,"caveat":"Research-only. Current-universe historical replay has survivorship bias; no short selling; no live performance claim."}
+    def grouped_attribution(key_fn):
+        groups={}
+        for trade in trades:
+            key=str(key_fn(trade))
+            bucket=groups.setdefault(key,{"trades":0,"wins":0,"net_pnl_usdt":0.0,"gross_profit_usdt":0.0,"gross_loss_usdt":0.0})
+            pnl=float(trade["pnl_net"])
+            bucket["trades"]+=1
+            bucket["net_pnl_usdt"]+=pnl
+            if pnl>0:
+                bucket["wins"]+=1
+                bucket["gross_profit_usdt"]+=pnl
+            elif pnl<0:
+                bucket["gross_loss_usdt"]+=abs(pnl)
+        for bucket in groups.values():
+            bucket["win_rate_pct"]=100*bucket["wins"]/bucket["trades"] if bucket["trades"] else 0.0
+            bucket["profit_factor"]=bucket["gross_profit_usdt"]/bucket["gross_loss_usdt"] if bucket["gross_loss_usdt"] else None
+            for field in ("net_pnl_usdt","gross_profit_usdt","gross_loss_usdt"):
+                bucket[field]=round(bucket[field],4)
+        return groups
+    score_band=lambda t: "score_7" if float(t.get("score",0))<8 else ("score_8" if float(t.get("score",0))<9 else "score_9_plus")
+    volume_band=lambda t: "below_1.20x" if float(t.get("volume_ratio",0))<1.2 else ("1.20x_to_1.49x" if float(t.get("volume_ratio",0))<1.5 else "1.50x_plus")
+    htf_band=lambda t: "both_aligned" if t.get("bias4h")==t.get("bias1d") and t.get("bias4h") in ("BULL","BEAR") else "mixed_or_neutral"
+    losing_streak=longest=0
+    for trade in trades:
+        if float(trade["pnl_net"])<=0:
+            losing_streak+=1
+            longest=max(longest,losing_streak)
+        else:
+            losing_streak=0
+    loss_attribution={
+        "by_exit_reason":grouped_attribution(lambda t:t.get("exit_reason","UNKNOWN")),
+        "by_score_band":grouped_attribution(score_band),
+        "by_volume_band":grouped_attribution(volume_band),
+        "by_htf_alignment":grouped_attribution(htf_band),
+        "average_win_usdt":sum(t["pnl_net"] for t in wins)/len(wins) if wins else None,
+        "average_loss_usdt":sum(t["pnl_net"] for t in losses)/len(losses) if losses else None,
+        "expectancy_per_trade_usdt":sum(t["pnl_net"] for t in trades)/len(trades) if trades else None,
+        "longest_consecutive_nonwinning_trades":longest
+    }
+    summary={"strategy":"Spot long-only sequential sweep-CHoCH-displacement-pullback; bearish PA used only as inventory exit","days":DAYS,"displacement_atr_multiple":PA_DISPLACEMENT_ATR,"sweep_lookback":PA_SWEEP_LOOKBACK,"symbols_requested":len(symbols),"symbols_with_history":len(datasets),"point_in_time_snapshot_count":len(universe_snapshots),"buy_candidates":sum(1 for e in events if e["side"]=="BUY"),"sell_exit_candidates":sum(1 for e in events if e["side"]=="SELL"),"trades":len(trades),"wins":len(wins),"losses":len(losses),"win_rate_pct":100*len(wins)/len(trades) if trades else 0,"initial_capital":INITIAL,"final_equity":portfolio,"net_pnl_usdt":portfolio-INITIAL,"net_return_pct":(portfolio/INITIAL-1)*100,"max_drawdown_pct":max_dd*100,"profit_factor":gross_win/gross_loss if gross_loss else None,"fees_total_usdt":sum(t["fees"] for t in trades),"tp1_hit_count":sum(t["tp1_hit"] for t in trades),"price_action_sell_exit_count":sum(t["exit_reason"]=="PRICE_ACTION_SELL" for t in trades),"fee_bps_per_side":FEE*10000,"slippage_bps_per_side":SLIP*10000,"risk_pct":RISK*100,"max_notional_pct":MAX_NOTIONAL*100,"portfolio_model":"single concurrent Spot position; shared equity; events chronologically sorted","universe_selection":"archived point-in-time Spot eligibility and 24h quote-volume snapshots; top N per snapshot; BTCUSDT excluded","loss_attribution":loss_attribution,"errors":errors,"diagnostic_gate_counts":gate_counts,"caveat":"Research-only. Point-in-time membership bias is mitigated only to the extent the supplied manifest is complete and accurate; no short selling; no live performance claim."}
     (OUT/"summary.json").write_text(json.dumps(summary,indent=2))
     pd.DataFrame(trades).to_csv(OUT/"trades.csv",index=False)
     (OUT/"errors.json").write_text(json.dumps(errors,indent=2))
