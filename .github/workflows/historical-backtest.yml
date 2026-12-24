@@ -96,4 +96,4 @@ jobs:
           name: apexsignal-historical-backtest
           path: backtest-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
