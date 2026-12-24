@@ -221,7 +221,7 @@ jobs:
             symbol_diagnostics.txt
             workflow-diagnostics/pr-workflow-diagnostics.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
 
       - name: Persist Spot position state and signal history
         if: success() && github.event_name != 'pull_request'
