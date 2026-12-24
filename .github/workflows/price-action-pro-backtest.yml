@@ -14,7 +14,7 @@ on:
         default: "data/point_in_time_universe.csv"
         type: string
       max_symbols:
-        description: Maximum current Binance Spot USDT symbols (10-100)
+        description: Maximum eligible symbols in each historical snapshot (10-100)
         required: true
         default: "30"
         type: string
