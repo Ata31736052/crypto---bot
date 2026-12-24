@@ -7,13 +7,13 @@ from collections import defaultdict
 from pathlib import Path
 import pandas as pd
 
-REQUIRED_COLUMNS = {"snapshot_time_utc", "symbol", "quote_volume_24h_usdt", "spot_trading_allowed"}
+REQUIRED_COLUMNS = {"snapshot_time_utc", "symbol", "quote_volume_24h_usdt", "observed_spot_trading"}
 
 def _parse_bool(value):
     value = str(value).strip().lower()
     if value in {"1", "true", "yes", "y"}: return True
     if value in {"0", "false", "no", "n"}: return False
-    raise ValueError(f"Invalid spot_trading_allowed value: {value!r}")
+    raise ValueError(f"Invalid observed_spot_trading value: {value!r}")
 
 def load_point_in_time_universe(path, min_quote_volume, max_symbols):
     """Load snapshots and select the top eligible USDT Spot pairs per snapshot."""
@@ -36,7 +36,7 @@ def load_point_in_time_universe(path, min_quote_volume, max_symbols):
                     raise ValueError(f"not a USDT pair: {symbol!r}")
                 volume = float(row["quote_volume_24h_usdt"])
                 if not math.isfinite(volume) or volume < 0: raise ValueError("quote volume must be finite and non-negative")
-                allowed = _parse_bool(row["spot_trading_allowed"])
+                allowed = _parse_bool(row["observed_spot_trading"])
                 if symbol in grouped[stamp]: raise ValueError(f"duplicate symbol {symbol} in snapshot {stamp}")
                 grouped[stamp][symbol] = (volume, allowed)
             except Exception as exc:
