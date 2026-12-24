@@ -8,6 +8,11 @@ on:
         required: true
         default: "30"
         type: string
+      universe_manifest:
+        description: Path to archived point-in-time universe CSV in the repository
+        required: true
+        default: "data/point_in_time_universe.csv"
+        type: string
       max_symbols:
         description: Maximum current Binance Spot USDT symbols (10-100)
         required: true
@@ -35,6 +40,7 @@ jobs:
     env:
       PA_DAYS: ${{ inputs.days || '30' }}
       PA_MAX_SYMBOLS: ${{ inputs.max_symbols || '30' }}
+      PA_UNIVERSE_MANIFEST: ${{ inputs.universe_manifest || 'data/point_in_time_universe.csv' }}
       PA_FEE_BPS: ${{ inputs.fee_bps }}
       PA_SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
       PA_INITIAL_CAPITAL: "1000"
