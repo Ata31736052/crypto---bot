@@ -8390,6 +8390,17 @@ def summarize_engine_trace(trace):
         else:
             stage = 'NO_CANDIDATE'
             reason = str(entry.get('reason') or entry.get('first_rejection') or 'NO_CANDIDATE_REASON')
+            if engine == 'price_action_pro':
+                # Preserve the engine's mutually-exclusive per-side rejection
+                # counters instead of collapsing failed sequences into one label.
+                pa_diag = entry.get('diagnostic') if isinstance(entry.get('diagnostic'), dict) else {}
+                pa_counts = {
+                    str(key): safe_int(value)
+                    for key, value in pa_diag.items()
+                    if safe_int(value) > 0
+                }
+                if pa_counts:
+                    reason = ' | '.join(f'{key}={value}' for key, value in sorted(pa_counts.items()))
         result[engine] = {'stage': stage, 'reason': reason}
         stage_counts[stage] = stage_counts.get(stage, 0) + 1
 
@@ -10015,7 +10026,16 @@ def run_v63_14_diagnostic_trace_self_test():
         "trend": {"candidate": False},
         "reversal": {"candidate": False, "reason": "RSI_OUTSIDE"},
         "breakout": {"candidate": False, "reason": "NO_BREAKOUT_CANDIDATE"},
+        "price_action_pro": {
+            "candidate": False,
+            "reason": "NO_COMPLETE_SWEEP_CHOCH_DISPLACEMENT_PULLBACK_SEQUENCE",
+            "diagnostic": {"no_liquidity_sweep": 7, "no_pullback_touch": 2},
+        },
     }
+    pa_summary = summarize_engine_trace(trace)["price_action_pro"]
+    assert pa_summary["stage"] == "NO_CANDIDATE"
+    assert "no_liquidity_sweep=7" in pa_summary["reason"]
+    assert "no_pullback_touch=2" in pa_summary["reason"]
     assert trace["first_rejection"] != trace["final_rejection"][0]
     assert trace["reversal"]["reason"] == "RSI_OUTSIDE"
     assert trace["breakout"]["reason"] == "NO_BREAKOUT_CANDIDATE"
@@ -10611,7 +10631,7 @@ def scan_market():
                     final = ' | '.join(str(x) for x in final[:12])
                 fh.write(f"  FINAL_REJECTION: {final or 'NONE'}\n")
                 fh.write(f"  SELECTED: {tr.get('selected') or 'NONE'}\n")
-                for engine in ('trend','reversal','breakout'):
+                for engine in ('trend','reversal','breakout','price_action_pro'):
                     fh.write(f"  {engine.upper()}: {tr.get(engine) or {}}\n")
                 fh.write(f"  HIGHER_TF: {tr.get('higher_tf') or {}}\n")
                 fh.write(f"  STAGE_SUMMARY: {summarize_engine_trace(tr)}\n")
