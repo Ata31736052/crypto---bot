@@ -117,6 +117,7 @@ jobs:
               ('v63.14.9 engine rejection trace', main.run_v63_14_9_engine_rejection_trace_self_test),
               ('v63.14.11 analytics scope', main.run_v63_14_11_analytics_scope_self_test),
               ('v63.14.14 outcome candle coverage', main.run_v63_14_14_finalization_metrics_self_test),
+              ('Bottom Hunter BTC bearish confirmation exception', main.run_bottom_hunter_btc_macro_exception_self_test),
               ('shared divergence analysis reuse', main.run_divergence_reuse_self_test),
           ]
           for label, test in tests:
