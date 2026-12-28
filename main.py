@@ -8307,6 +8307,7 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
 
     # In an ordinary bearish BTC regime, allow only a confirmed reversal attempt.
     # Extreme STRONG/SEVERE bearish regimes remain hard-blocked above.
+    bearish_confirmation_ok = False
     if btc_is_bearish:
         bearish_confirmation_ok = (
             dist_low <= 7
@@ -8357,6 +8358,14 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
         "ema21": ema21,
         "ema200": safe_float(row.get("ema200")),
         "btc_regime": (btc_regime or {}).get("combined", "UNKNOWN"),
+        "btc_bearish_reversal_confirmation": {
+            "passed": bool(btc_is_bearish and bearish_confirmation_ok),
+            "btc_regime": btc,
+            "distance_from_low_pct": float(dist_low),
+            "reversal_confirmed": bool(reversal),
+            "confirmations_30m": int(confirm),
+            "volume_ratio": float(vol),
+        },
         "recent_low": low_n,
         "recent_high": high_n,
         "distance_from_low": dist_low,
@@ -8454,6 +8463,37 @@ def professional_quality_grade(raw_score, quality_points):
     if raw >= 85 and points >= 12:
         return "B"
     return "C"
+
+
+def run_bottom_hunter_btc_macro_exception_self_test():
+    valid = {
+        "signal": "BUY", "signal_mode": "BOTTOM_HUNTER",
+        "btc_bearish_reversal_confirmation": {
+            "passed": True, "btc_regime": "BEARISH",
+            "distance_from_low_pct": 6.5, "reversal_confirmed": True,
+            "confirmations_30m": 5, "volume_ratio": 0.80,
+        },
+    }
+    assert _valid_bottom_hunter_btc_bearish_confirmation(valid, "BEARISH")
+    assert not _valid_bottom_hunter_btc_bearish_confirmation(valid, "BEARISH_STRONG")
+    assert not _valid_bottom_hunter_btc_bearish_confirmation(valid, "BULLISH")
+    for key, value in (
+        ("passed", False), ("distance_from_low_pct", 7.01),
+        ("reversal_confirmed", False), ("confirmations_30m", 4),
+        ("volume_ratio", 0.79), ("btc_regime", "UNKNOWN"),
+    ):
+        bad = {**valid, "btc_bearish_reversal_confirmation": {
+            **valid["btc_bearish_reversal_confirmation"], key: value
+        }}
+        assert not _valid_bottom_hunter_btc_bearish_confirmation(bad, "BEARISH")
+    trend = {**valid, "signal_mode": "TREND"}
+    assert not _valid_bottom_hunter_btc_bearish_confirmation(trend, "BEARISH")
+    sell = {**valid, "signal": "SELL"}
+    assert not _valid_bottom_hunter_btc_bearish_confirmation(sell, "BEARISH")
+    assert PRO_BOTTOM_MIN_SCORE == 90
+    assert PRO_BOTTOM_MIN_ADX == 18.0
+    assert PRO_BOTTOM_MIN_VOLUME_RATIO == 1.00
+    return True
 
 
 def run_v63_14_10_score_grade_diagnostic_self_test():
@@ -8828,6 +8868,29 @@ def _bottom_hunter_htf_hard_conflict(statuses):
     normalized = [str(status).rsplit("=", 1)[-1].strip().upper() for status in (statuses or [])]
     return len(normalized) >= 2 and all(status == "OPPOSED" for status in normalized)
 
+def _valid_bottom_hunter_btc_bearish_confirmation(signal, combined):
+    """Validate the structured confirmation emitted by the Bottom Hunter engine."""
+    if not isinstance(signal, dict):
+        return False
+    if str(signal.get("signal_mode", "")).upper() != "BOTTOM_HUNTER":
+        return False
+    if str(signal.get("signal", "")).upper() != "BUY":
+        return False
+    regime = str(combined or "").upper()
+    if regime != "BEARISH" or "STRONG" in regime or "SEVERE" in regime:
+        return False
+    evidence = signal.get("btc_bearish_reversal_confirmation")
+    if not isinstance(evidence, dict) or evidence.get("passed") is not True:
+        return False
+    if str(evidence.get("btc_regime", "")).upper() != regime:
+        return False
+    return (
+        safe_float(evidence.get("distance_from_low_pct"), 999.0) <= 7.0
+        and evidence.get("reversal_confirmed") is True
+        and safe_int(evidence.get("confirmations_30m"), 0) >= 5
+        and safe_float(evidence.get("volume_ratio"), 0.0) >= 0.80
+    )
+
 
 def _price_action_professional_quality_gate(signal, data, btc_regime=None):
     """Price Action Pro gate: sequence is mandatory; 30M/HTF/ADX/volume are evidence only."""
@@ -9187,7 +9250,13 @@ def professional_signal_quality_gate(signal, data, btc_regime=None):
         quality += 2
 
     combined = str((btc_regime or {}).get("combined", "UNKNOWN")).upper()
-    if (side == "BUY" and combined == "BEARISH") or (side == "SELL" and combined == "BULLISH"):
+    if side == "BUY" and combined == "BEARISH":
+        if _valid_bottom_hunter_btc_bearish_confirmation(signal, combined):
+            quality += 1
+            signal["btc_macro_exception"] = "CONFIRMED_BOTTOM_HUNTER_REVERSAL"
+        else:
+            reject.append(f"BTC macro regime is {combined}")
+    elif side == "SELL" and combined == "BULLISH":
         reject.append(f"BTC macro regime is {combined}")
     elif combined not in ("UNKNOWN", ""):
         quality += 1
@@ -11690,6 +11759,7 @@ if __name__ == "__main__":
     assert run_v63_14_7_final_gate_consistency_self_test() is True
     assert run_v63_14_8_confirmation_diagnostic_self_test() is True
     assert run_v63_14_9_engine_rejection_trace_self_test() is True
+    assert run_bottom_hunter_btc_macro_exception_self_test() is True
     assert run_v63_14_10_score_grade_diagnostic_self_test() is True
     assert run_v63_14_11_analytics_scope_self_test() is True
     assert run_v63_14_14_finalization_metrics_self_test() is True
