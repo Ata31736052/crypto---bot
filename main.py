@@ -5,7 +5,7 @@
 # Confirmation TF: 30M
 # Higher TF Context: 4H + Daily
 # Binance Spot only | No auto-trading
-# Version: 2026-10-10 v63.14.13 | OUTCOME CANDLE-COVERAGE GATE | SCORE-GRADE SEMANTICS | NO THRESHOLD RELAXATION | CLOSED-CANDLE ONLY | SELL HARDENED | Binance Spot Only
+# Version: 2026-10-10 v63.14.15 | OUTCOME CANDLE-COVERAGE GATE | SCORE-GRADE SEMANTICS | NO THRESHOLD RELAXATION | CLOSED-CANDLE ONLY | SELL HARDENED | Binance Spot Only
 # =========================================================
 
 import os
@@ -332,7 +332,7 @@ RETRY_DELAY = 2
 # =========================================================
 
 # هر 30 دقیقه یک بار بررسی
-CHECK_INTERVAL_SECONDS = 3600
+CHECK_INTERVAL_SECONDS = 1800
 
 
 # =========================================================
@@ -409,7 +409,7 @@ SCORE_BTC_REGIME = 5
 # 21. LOGGING FLAGS
 # =========================================================
 
-DEBUG_MODE = False
+DEBUG_MODE = os.getenv("DEBUG_MODE", "0").strip().lower() in ("1", "true", "yes", "on")
 
 PRINT_ALL_COINS = False
 
@@ -11012,7 +11012,7 @@ def run_bot():
         except Exception as e:
 
             log(
-                f"Main loop error: {e}"
+                f"Main loop error [{type(e).__name__}]: {e}"
             )
 
             if DEBUG_MODE:
