@@ -980,6 +980,13 @@ def get_binance_24h_volumes():
     return volumes
 
 
+def is_scan_coin_eligible(coin):
+    """Apply context-only exclusions to normalized Binance base-asset symbols."""
+    base_asset = normalize_coin_symbol(coin)
+    btc_base_asset = normalize_coin_symbol(BTC_SYMBOL)
+    return bool(base_asset) and (not BTC_CONTEXT_ONLY or base_asset != btc_base_asset) and is_directional_spot_asset(base_asset)
+
+
 def get_scan_coins():
     """
     ساخت Universe نهایی:
@@ -1044,8 +1051,7 @@ def get_scan_coins():
     # gets scanned. BTC remains context-only.
     common_coins = {
         coin for coin in binance_coins
-        if (not BTC_CONTEXT_ONLY or coin != BTC_SYMBOL)
-        and is_directional_spot_asset(coin)
+        if is_scan_coin_eligible(coin)
     }
 
     print(
@@ -6897,11 +6903,32 @@ def _latest_closed_spot_candles(frame, now_utc=None):
     return frame.loc[close_times < clock].copy()
 
 
+def pending_spot_exit_reconciliation_symbols(state):
+    """List OPEN positions with unconfirmed exit alerts; never mutate their state."""
+    positions = state.get("spot_positions", {}) if isinstance(state, dict) else {}
+    if not isinstance(positions, dict):
+        return []
+    return sorted(
+        str(symbol) for symbol, position in positions.items()
+        if isinstance(position, dict)
+        and str(position.get("status", "")).upper() == "OPEN"
+        and isinstance(position.get("exit_alert_pending"), dict)
+    )
+
+
 def manage_open_spot_positions(state):
     """Monitor closed 1H candles; journal exit alerts before Telegram delivery."""
     positions = state.setdefault("spot_positions", {})
     if not isinstance(positions, dict) or not positions:
-        return {"checked": 0, "events": 0, "errors": 0}
+        return {"checked": 0, "events": 0, "errors": 0, "pending_reconciliation": 0}
+
+    pending_symbols = pending_spot_exit_reconciliation_symbols(state)
+    for pending_symbol in pending_symbols:
+        pending_event = positions[pending_symbol].get("exit_alert_pending", {}).get("event", "UNKNOWN")
+        log(
+            f"Spot exit reconciliation required: {pending_symbol} | {pending_event} | "
+            "execution unconfirmed; verify Binance inventory before clearing pending state"
+        )
 
     checked = events = errors = 0
     changed = False
@@ -7009,7 +7036,12 @@ def manage_open_spot_positions(state):
     if changed and not save_bot_state(state):
         errors += 1
         log("Spot exit monitor: non-alert position update could not be persisted")
-    return {"checked": checked, "events": events, "errors": errors}
+    return {
+        "checked": checked,
+        "events": events,
+        "errors": errors,
+        "pending_reconciliation": len(pending_symbols),
+    }
 
 
 
