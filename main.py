@@ -994,7 +994,7 @@ def get_scan_coins():
              ↓
         مرتب‌سازی حجم
              ↓
-        حداکثر 150 ارز
+        حداکثر 100 ارز
     """
 
     print("\n" + "=" * 60)
@@ -1039,7 +1039,7 @@ def get_scan_coins():
     # 3. Binance-only dynamic universe
     # -----------------------------------------------------
     # Root fix: the previous curated-list intersection left only ~43 assets
-    # despite TARGET_MAX_COINS=150 and could miss newer/liquid Binance pairs.
+    # despite TARGET_MAX_COINS=100 and could miss newer/liquid Binance pairs.
     # Binance exchangeInfo is the authority; liquidity ranking decides what
     # gets scanned. BTC remains context-only.
     common_coins = {
@@ -1114,7 +1114,7 @@ def get_scan_coins():
     )
 
     # -----------------------------------------------------
-    # 7. محدود کردن به 150 ارز
+    # 7. محدود کردن به 100 ارز
     # -----------------------------------------------------
 
     selected = volume_filtered[
@@ -8024,7 +8024,7 @@ def get_history_summary(
 # =========================================================# =========================================================
 # SECTION 14
 # MAIN MARKET SCANNER
-# 100-150 COINS | 1H + 30M
+# MAX 100 COINS | 1H + 30M
 # =========================================================
 
 
