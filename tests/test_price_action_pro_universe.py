@@ -28,6 +28,34 @@ class DirectionalSpotUniverseTests(unittest.TestCase):
                 self.assertTrue(is_directional_spot_base(base))
                 self.assertTrue(production_main.is_directional_spot_asset(base))
 
+    def test_btc_context_pair_is_excluded_after_base_asset_normalization(self):
+        self.assertFalse(production_main.is_scan_coin_eligible("BTC"))
+        self.assertFalse(production_main.is_scan_coin_eligible("BTCUSDT"))
+        self.assertTrue(production_main.is_scan_coin_eligible("ETH"))
+        self.assertTrue(production_main.is_scan_coin_eligible("ETHUSDT"))
+
+    def test_pending_exit_requires_reconciliation_without_mutating_position(self):
+        import copy
+        state = {
+            "spot_positions": {
+                "PAXGUSDT": {
+                    "status": "OPEN",
+                    "exit_alert_pending": {
+                        "event": "TREND_INVALIDATION_EXIT",
+                        "execution_confirmed": False,
+                    },
+                },
+                "ETHUSDT": {"status": "OPEN"},
+                "XRPUSDT": {"status": "CLOSED", "exit_alert_pending": {"event": "STOP_LOSS"}},
+            }
+        }
+        before = copy.deepcopy(state)
+        self.assertEqual(
+            production_main.pending_spot_exit_reconciliation_symbols(state),
+            ["PAXGUSDT"],
+        )
+        self.assertEqual(state, before)
+
 
 if __name__ == "__main__":
     unittest.main()
