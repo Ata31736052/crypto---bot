@@ -8121,9 +8121,13 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
         if isinstance(diagnostic, dict):
             diagnostic[name] = safe_int(diagnostic.get(name, 0)) + 1
 
-    if df_1h is None or df_30m is None or len(df_1h) < 80 or len(df_30m) < 30:
-        dmark("insufficient_data")
+    if df_1h is None or len(df_1h) < 80:
+        dmark("insufficient_data_1h")
         return None
+    if df_30m is None or len(df_30m) < 30:
+        dmark("30m_unavailable_optional")
+    else:
+        dmark("30m_data_ready")
     dmark("data_ready")
 
     row = df_1h.iloc[-1]
@@ -8247,27 +8251,29 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
         reversal = True
         reasons.append("Price reclaimed previous close")
 
-    c = df_30m.iloc[-1]
-    cp = df_30m.iloc[-2]
-    cr = safe_float(c.get("rsi"))
-    cm = safe_float(c.get("macd"))
-    cs = safe_float(c.get("macd_signal"))
+    # 1H is the complete decision timeframe. 30M can add corroboration points
+    # when available, but missing or weak 30M data never vetoes a 1H reversal.
     confirm = 0
+    if df_30m is not None and len(df_30m) >= 30:
+        c = df_30m.iloc[-1]
+        cp = df_30m.iloc[-2]
+        cr = safe_float(c.get("rsi"))
+        cm = safe_float(c.get("macd"))
+        cs = safe_float(c.get("macd_signal"))
 
-    if cr > safe_float(cp.get("rsi")) and cr >= 30:
-        confirm += 5
-    if cm > cs:
-        confirm += 5
-    if safe_float(c.get("close")) > safe_float(c.get("ema9")):
-        confirm += 3
+        if cr > safe_float(cp.get("rsi")) and cr >= 30:
+            confirm += 5
+        if cm > cs:
+            confirm += 5
+        if safe_float(c.get("close")) > safe_float(c.get("ema9")):
+            confirm += 3
 
     if confirm >= 5:
         score += min(confirm, 10)
-        reversal = True
-        reasons.append("30M reversal confirmation")
-        dmark("confirm_30m")
+        reasons.append("Optional 30M reversal bonus")
+        dmark("confirm_30m_bonus")
     else:
-        dmark("no_confirm_30m")
+        dmark("no_confirm_30m_bonus")
 
     if reversal:
         dmark("reversal_evidence")
@@ -8344,7 +8350,6 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
         bearish_confirmation_ok = (
             dist_low <= 7
             and reversal
-            and confirm >= 5
             and vol >= 0.80
         )
         if not bearish_confirmation_ok:
@@ -8352,7 +8357,7 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
             dmark("final_rejected")
             return None
         dmark("btc_bearish_confirmation_passed")
-        reasons.append("BTC bearish: strong 30M reversal and volume confirmation")
+        reasons.append("BTC bearish: independent 1H reversal evidence and volume confirmation")
 
     if dist_low <= 7:
         dmark("passed_near_low")
@@ -8395,6 +8400,7 @@ def score_bottom_hunter(df_1h, df_30m, btc_regime=None, diagnostic=None, mtf_con
             "btc_regime": btc,
             "distance_from_low_pct": float(dist_low),
             "reversal_confirmed": bool(reversal),
+            "reversal_confirmation_timeframe": "1h",
             "confirmations_30m": int(confirm),
             "volume_ratio": float(vol),
         },
@@ -8503,7 +8509,8 @@ def run_bottom_hunter_btc_macro_exception_self_test():
         "btc_bearish_reversal_confirmation": {
             "passed": True, "btc_regime": "BEARISH",
             "distance_from_low_pct": 6.5, "reversal_confirmed": True,
-            "confirmations_30m": 5, "volume_ratio": 0.80,
+            "reversal_confirmation_timeframe": "1h",
+            "confirmations_30m": 0, "volume_ratio": 0.80,
         },
     }
     assert _valid_bottom_hunter_btc_bearish_confirmation(valid, "BEARISH")
@@ -8511,7 +8518,7 @@ def run_bottom_hunter_btc_macro_exception_self_test():
     assert not _valid_bottom_hunter_btc_bearish_confirmation(valid, "BULLISH")
     for key, value in (
         ("passed", False), ("distance_from_low_pct", 7.01),
-        ("reversal_confirmed", False), ("confirmations_30m", 4),
+        ("reversal_confirmed", False),
         ("volume_ratio", 0.79), ("btc_regime", "UNKNOWN"),
     ):
         bad = {**valid, "btc_bearish_reversal_confirmation": {
@@ -8919,7 +8926,6 @@ def _valid_bottom_hunter_btc_bearish_confirmation(signal, combined):
     return (
         safe_float(evidence.get("distance_from_low_pct"), 999.0) <= 7.0
         and evidence.get("reversal_confirmed") is True
-        and safe_int(evidence.get("confirmations_30m"), 0) >= 5
         and safe_float(evidence.get("volume_ratio"), 0.0) >= 0.80
     )
 
