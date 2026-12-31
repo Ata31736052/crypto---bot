@@ -268,13 +268,17 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
         pool = sl[-3:] if bullish else sh[-3:]
         if not pool:
             continue
-        level = min(x[1] for x in pool) if bullish else max(x[1] for x in pool)
         sweep_bar = data[sweep_i]
-        swept = (sweep_bar["low"] < level and sweep_bar["close"] > level) if bullish else (
-            sweep_bar["high"] > level and sweep_bar["close"] < level
-        )
-        if not swept:
+        # Test each of the three most recent confirmed liquidity pivots
+        # independently. The deepest pivot is not the only meaningful pool.
+        swept_levels = [
+            price for _, price in reversed(pool)
+            if ((sweep_bar["low"] < price and sweep_bar["close"] > price) if bullish else
+                (sweep_bar["high"] > price and sweep_bar["close"] < price))
+        ]
+        if not swept_levels:
             continue
+        level = swept_levels[0]
         saw_sweep = True
 
         opposing = _opposing_swing_before(
@@ -284,19 +288,30 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             continue
         saw_opposing = True
         choch_level = opposing[1]
+        choch_i = None
         confirm_i = None
+        max_displacement_delay = CONFIG["choch_to_displacement_window"]
         for k in range(sweep_i + 1, current_i):
             candle = data[k]
+            structure = candle["close"] > choch_level if bullish else candle["close"] < choch_level
+            if choch_i is None and structure:
+                choch_i = k
+            if choch_i is None:
+                continue
+            if k - choch_i > max_displacement_delay:
+                break
             atr_k = _atr(data[:k + 1], CONFIG["atr_period"])
             span_k = candle["high"] - candle["low"]
             body_k = abs(candle["close"] - candle["open"])
             close_loc = (candle["close"] - candle["low"]) / span_k if span_k > 0 else 0.5
             directional = candle["close"] > candle["open"] if bullish else candle["close"] < candle["open"]
-            structure = candle["close"] > choch_level if bullish else candle["close"] < choch_level
-            displacement = directional and body_k >= atr_k * CONFIG["displacement_atr_multiple"] and (
+            # A later displacement must still close beyond the CHoCH level;
+            # otherwise a failed structure break could be revived by a separate
+            # impulse candle on the wrong side of the broken swing.
+            displacement = structure and directional and body_k >= atr_k * CONFIG["displacement_atr_multiple"] and (
                 close_loc >= 0.70 if bullish else close_loc <= 0.30
             )
-            if structure and displacement:
+            if displacement:
                 confirm_i = k
                 break
         if confirm_i is None:
@@ -403,7 +418,7 @@ def _evaluate_side(data: list[dict[str, float]], side: str, swings: dict[str, li
             "volume_ratio": round(volume_ratio, 3),
             "htf_bias": {"4h": context[0], "1d": context[1]},
             "setup": "SWEEP_THEN_CHOCH_DISPLACEMENT_THEN_PULLBACK",
-            "sweep_index": sweep_i, "choch_index": confirm_i,
+            "sweep_index": sweep_i, "choch_index": choch_i, "displacement_index": confirm_i,
             "warning": "Research candidate only; not a guaranteed reversal or profitable trade.",
         }
         break
