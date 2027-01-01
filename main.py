@@ -570,11 +570,22 @@ def http_get(url, params=None, timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
                 if retry_after > 0:
                     time.sleep(retry_after)
 
-                response = SESSION.get(
-                    request_url,
-                    params=params,
-                    timeout=timeout
-                )
+                try:
+                    response = SESSION.get(
+                        request_url,
+                        params=params,
+                        timeout=timeout
+                    )
+                except requests.exceptions.RequestException as retry_error:
+                    # A failed retry after HTTP 429 must not fall through to
+                    # the outer failover loop: keep the rate-limited host fixed.
+                    log(
+                        f"⚠️ Binance same-host retry failed after HTTP 429 "
+                        f"via {request_url}: {type(retry_error).__name__}; "
+                        "stopping without host rotation."
+                    )
+                    return None
+
                 if response.status_code == 429:
                     log(
                         f"⚠️ Binance HTTP 429 persisted after same-host retry "
