@@ -194,19 +194,50 @@ jobs:
           if not volumes:
               raise SystemExit("FAIL: get_binance_24h_volumes returned no 24h quote volumes")
 
+          # Exclude stablecoins, fiat-pegged tokens, and leveraged direction tokens.
+          # The endpoint smoke test must exercise a genuinely directional Spot pair.
+          non_directional_bases = {
+              "USDT", "USDC", "BUSD", "TUSD", "FDUSD", "USDP", "DAI",
+              "USDE", "USDS", "UST", "USTC", "EUR", "AEUR", "EURI",
+              "TRY", "BRL", "GBP", "AUD", "BIDR", "IDRT", "UAH",
+          }
+          leveraged_suffixes = ("UP", "DOWN", "BULL", "BEAR")
           eligible = sorted(
-              (asset for asset in symbols if asset != "BTC" and volumes.get(asset, 0) > 0),
+              (
+                  asset for asset in symbols
+                  if asset != "BTC"
+                  and asset not in non_directional_bases
+                  and not asset.endswith(leveraged_suffixes)
+                  and volumes.get(asset, 0) > 0
+              ),
               key=lambda asset: volumes.get(asset, 0),
               reverse=True,
           )
           if not eligible:
-              raise SystemExit("FAIL: no non-BTC active USDT asset has a positive 24h quote volume")
+              raise SystemExit("FAIL: no directional non-BTC active USDT asset has positive 24h quote volume")
 
-          asset = eligible[0]
-          pair = main.to_binance_usdt_symbol(asset)
-          candles = main.get_klines(asset, "1h", limit=3)
+          # Try liquid candidates in order; one symbol with unavailable candle history
+          # must not prevent the smoke test from checking another eligible pair.
+          asset = None
+          pair = None
+          candles = None
+          candidate_errors = []
+          for candidate in eligible[:20]:
+              candidate_pair = main.to_binance_usdt_symbol(candidate)
+              try:
+                  candidate_candles = main.get_klines(candidate, "1h", limit=3)
+              except Exception as exc:
+                  candidate_errors.append(f"{candidate_pair}: {type(exc).__name__}: {exc}")
+                  continue
+              if candidate_candles is not None and not candidate_candles.empty:
+                  asset, pair, candles = candidate, candidate_pair, candidate_candles
+                  break
+              candidate_errors.append(f"{candidate_pair}: no closed 1h candles")
           if candles is None or candles.empty:
-              raise SystemExit(f"FAIL: get_klines returned no closed 1h candles for {pair}")
+              raise SystemExit(
+                  "FAIL: no directional candidate returned closed 1h candles; "
+                  + "; ".join(candidate_errors)
+              )
           if not {"open_time", "close_time", "close"}.issubset(candles.columns):
               raise SystemExit("FAIL: 1h candle data is missing required columns")
 
