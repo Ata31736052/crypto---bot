@@ -312,6 +312,18 @@ OUTCOME_KLINE_LIMIT = 12
 
 BINANCE_SPOT_BASE = "https://data-api.binance.vision"
 
+# Public Binance Spot market-data endpoints, tried in this order when a
+# connection/DNS/5xx failure occurs. These endpoints do not require an API key.
+BINANCE_SPOT_BASES = (
+    BINANCE_SPOT_BASE,
+    "https://api.binance.com",
+    "https://api-gcp.binance.com",
+    "https://api1.binance.com",
+    "https://api2.binance.com",
+    "https://api3.binance.com",
+    "https://api4.binance.com",
+)
+
 
 
 
@@ -499,157 +511,102 @@ def safe_int(value, default=0):
 # HTTP / NETWORK / RETRY
 # =========================================================
 
+def _binance_failover_url(url, attempt):
+    """Return the configured public Binance endpoint for this retry attempt."""
+    if not isinstance(url, str) or not url.startswith(BINANCE_SPOT_BASE):
+        return url
+
+    path_and_query = url[len(BINANCE_SPOT_BASE):]
+    base_index = (attempt - 1) % len(BINANCE_SPOT_BASES)
+    return BINANCE_SPOT_BASES[base_index] + path_and_query
+
+
 def http_get(url, params=None, timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
     """
-    درخواست GET مقاوم در برابر:
-    - قطع اینترنت
-    - DNS Error
-    - Timeout
-    - خطاهای موقت HTTP
-    - Rate Limit
+    Resilient GET with Binance public-endpoint failover.
+    Only connection/DNS/timeout and server failures move to the next host.
+    HTTP client errors (except 429) are returned immediately.
     """
 
     last_error = None
+    attempts = max(1, min(int(retries), len(BINANCE_SPOT_BASES)))
 
-    for attempt in range(1, retries + 1):
+    for attempt in range(1, attempts + 1):
+        request_url = _binance_failover_url(url, attempt)
 
         try:
-
             response = SESSION.get(
-                url,
+                request_url,
                 params=params,
                 timeout=timeout
             )
 
-            # -------------------------------------------------
-            # Rate Limit
-            # -------------------------------------------------
-
             if response.status_code == 429:
-
-                retry_after = response.headers.get(
-                    "Retry-After",
-                    RETRY_DELAY
-                )
-
+                retry_after = response.headers.get("Retry-After", RETRY_DELAY)
                 try:
                     retry_after = float(retry_after)
-                except Exception:
+                except (TypeError, ValueError):
                     retry_after = RETRY_DELAY
 
                 log(
-                    f"⚠️ HTTP 429 Rate Limit | "
-                    f"Waiting {retry_after:.1f}s..."
+                    f"⚠️ Binance HTTP 429 | host attempt "
+                    f"{attempt}/{attempts} | waiting {retry_after:.1f}s..."
                 )
-
-                time.sleep(retry_after)
-                continue
-
-            # -------------------------------------------------
-            # Server Errors
-            # -------------------------------------------------
-
-            if response.status_code >= 500:
-
-                log(
-                    f"⚠️ Server error "
-                    f"{response.status_code} "
-                    f"(attempt {attempt}/{retries})"
-                )
-
-                time.sleep(RETRY_DELAY * attempt)
-                continue
-
-            # -------------------------------------------------
-            # Other HTTP Errors
-            # -------------------------------------------------
-
-            if response.status_code != 200:
-
-                log(
-                    f"⚠️ HTTP {response.status_code}: "
-                    f"{url}"
-                )
-
+                if attempt < attempts:
+                    time.sleep(retry_after)
+                    continue
                 return None
 
-            # -------------------------------------------------
-            # JSON
-            # -------------------------------------------------
+            if response.status_code >= 500:
+                log(
+                    f"⚠️ Server error {response.status_code} via "
+                    f"{request_url} (attempt {attempt}/{attempts})"
+                )
+                if attempt < attempts:
+                    time.sleep(RETRY_DELAY * attempt)
+                    continue
+                return None
+
+            if response.status_code != 200:
+                log(f"⚠️ HTTP {response.status_code}: {request_url}")
+                return None
 
             try:
                 return response.json()
-
             except ValueError as e:
-
-                log(
-                    f"⚠️ Invalid JSON response: {e}"
-                )
-
+                log(f"⚠️ Invalid JSON response from {request_url}: {e}")
                 return None
 
-        # -----------------------------------------------------
-        # DNS / Connection / Timeout
-        # -----------------------------------------------------
-
         except requests.exceptions.Timeout as e:
-
             last_error = e
-
             log(
-                f"⚠️ Timeout "
-                f"(attempt {attempt}/{retries})"
+                f"⚠️ Timeout via {request_url} "
+                f"(attempt {attempt}/{attempts})"
             )
-
         except requests.exceptions.ConnectionError as e:
-
             last_error = e
-
             log(
-                f"⚠️ Connection/DNS error "
-                f"(attempt {attempt}/{retries})"
+                f"⚠️ Connection/DNS error via {request_url} "
+                f"(attempt {attempt}/{attempts}); trying next public host"
             )
-
         except requests.exceptions.RequestException as e:
-
             last_error = e
-
             log(
-                f"⚠️ Request error "
-                f"(attempt {attempt}/{retries}): {e}"
+                f"⚠️ Request error via {request_url} "
+                f"(attempt {attempt}/{attempts}): {e}"
             )
-
         except Exception as e:
-
             last_error = e
+            log(f"⚠️ Unexpected HTTP error via {request_url}: {e}")
 
-            log(
-                f"⚠️ Unexpected HTTP error: {e}"
-            )
-
-        # -----------------------------------------------------
-        # Retry delay
-        # -----------------------------------------------------
-
-        if attempt < retries:
+        if attempt < attempts:
             time.sleep(RETRY_DELAY * attempt)
 
-    # ---------------------------------------------------------
-    # All attempts failed
-    # ---------------------------------------------------------
-
     if last_error:
-
         log(
-            f"❌ HTTP request failed after "
-            f"{retries} attempts:"
+            f"❌ HTTP request failed after {attempts} Binance host attempts: "
+            f"{type(last_error).__name__}: {last_error}"
         )
-
-        log(
-            f"   {type(last_error).__name__}: "
-            f"{last_error}"
-        )
-
     return None
 
 
