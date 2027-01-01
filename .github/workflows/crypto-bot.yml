@@ -5,7 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Run without sending Telegram messages (safe test)'
+        description: 'Run without sending Telegram messages (does not disable scanning)'
+        required: true
+        default: false
+        type: boolean
+      endpoint_check_only:
+        description: 'Read-only Binance connectivity check only; skips scan, Telegram, and state persistence'
         required: true
         default: false
         type: boolean
@@ -146,8 +151,50 @@ jobs:
                 main.PRO_MIN_VOLUME_RATIO, main.PRO_MIN_30M_CONFIRMATIONS)
           PY
 
+      - name: Read-only Binance public endpoint failover check
+        if: github.event_name == 'workflow_dispatch' && inputs.endpoint_check_only
+        shell: bash
+        env:
+          RUN_ONCE: '0'
+          DRY_RUN: '1'
+          TELEGRAM_TOKEN: ''
+          TELEGRAM_CHAT_ID: ''
+          TELEGRAM_TEST_ON_START: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p workflow-diagnostics
+          python - <<'PY'
+          import json
+          import main
+
+          url = main.BINANCE_SPOT_BASE + "/api/v3/time"
+          print("Checking Binance public Spot server-time endpoint through main.http_get")
+          print("Configured host order:", ", ".join(main.BINANCE_SPOT_BASES))
+          payload = main.http_get(
+              url,
+              timeout=10,
+              retries=len(main.BINANCE_SPOT_BASES),
+          )
+          if not isinstance(payload, dict) or not isinstance(payload.get("serverTime"), int):
+              raise SystemExit("FAIL: Binance endpoint check returned no valid serverTime payload")
+          report = {
+              "result": "PASS",
+              "check": "read_only_binance_spot_server_time",
+              "method": "GET",
+              "path": "/api/v3/time",
+              "serverTime": payload["serverTime"],
+              "hosts_configured": list(main.BINANCE_SPOT_BASES),
+              "scan_executed": False,
+              "telegram_sent": False,
+              "state_persisted": False,
+          }
+          with open("workflow-diagnostics/binance-endpoint-check.json", "w", encoding="utf-8") as f:
+              json.dump(report, f, indent=2)
+          print(json.dumps(report, indent=2))
+          PY
+
       - name: Verify Telegram delivery configuration
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.endpoint_check_only)
         shell: bash
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -165,7 +212,7 @@ jobs:
           echo "Telegram configuration: present (values hidden)"
 
       - name: Run one closed-candle scan
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.endpoint_check_only)
         shell: bash
         run: |
           set -euo pipefail
@@ -203,7 +250,7 @@ jobs:
           echo "Required PR diagnostics report: PASS"
 
       - name: Verify scan diagnostics exist
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.endpoint_check_only)
         shell: bash
         run: |
           set -euo pipefail
@@ -226,11 +273,12 @@ jobs:
             professional_diagnostics.txt
             symbol_diagnostics.txt
             workflow-diagnostics/pr-workflow-diagnostics.txt
+            workflow-diagnostics/binance-endpoint-check.json
           if-no-files-found: error
           retention-days: 7
 
       - name: Persist Spot position state and signal history
-        if: success() && github.event_name != 'pull_request'
+        if: success() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.endpoint_check_only)
         shell: bash
         run: |
           set -euo pipefail
