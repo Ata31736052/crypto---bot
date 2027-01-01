@@ -161,15 +161,16 @@ jobs:
           python - <<'PY'
           import json
           import os
-          import pandas as pd
-          import main
 
-          # Enforce isolation even if this step is ever reused independently.
+          # Enforce isolation before importing the production module.
           os.environ["RUN_ONCE"] = "0"
           os.environ["DRY_RUN"] = "1"
           os.environ["TELEGRAM_TOKEN"] = ""
           os.environ["TELEGRAM_CHAT_ID"] = ""
           os.environ["TELEGRAM_TEST_ON_START"] = "0"
+
+          import pandas as pd
+          import main
 
           print("Checking Binance public Spot market-data endpoints through main.py")
           print("Configured host order:", ", ".join(main.BINANCE_SPOT_BASES))
