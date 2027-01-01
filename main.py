@@ -542,19 +542,19 @@ def http_get(url, params=None, timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
             )
 
             if response.status_code == 429:
+                # A rate limit is not a connectivity failure. Rotating hosts
+                # can amplify throttling, so stop and let the next scheduled
+                # request retry instead of switching endpoints.
                 retry_after = response.headers.get("Retry-After", RETRY_DELAY)
                 try:
-                    retry_after = float(retry_after)
+                    retry_after = max(0.0, min(float(retry_after), 60.0))
                 except (TypeError, ValueError):
                     retry_after = RETRY_DELAY
 
                 log(
-                    f"⚠️ Binance HTTP 429 | host attempt "
-                    f"{attempt}/{attempts} | waiting {retry_after:.1f}s..."
+                    f"⚠️ Binance HTTP 429 | rate limited; "
+                    f"retry after {retry_after:.1f}s. No host rotation."
                 )
-                if attempt < attempts:
-                    time.sleep(retry_after)
-                    continue
                 return None
 
             if response.status_code >= 500:
@@ -595,9 +595,6 @@ def http_get(url, params=None, timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
                 f"⚠️ Request error via {request_url} "
                 f"(attempt {attempt}/{attempts}): {e}"
             )
-        except Exception as e:
-            last_error = e
-            log(f"⚠️ Unexpected HTTP error via {request_url}: {e}")
 
         if attempt < attempts:
             time.sleep(RETRY_DELAY * attempt)
