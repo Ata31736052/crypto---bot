@@ -26,6 +26,7 @@ from spot_position_manager import (
 )
 
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 
 
 # =========================================================
@@ -525,7 +526,7 @@ def http_get(url, params=None, timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
     """
     Resilient GET with Binance public-endpoint failover.
     Only connection/DNS/timeout and server failures move to the next host.
-    HTTP client errors (except 429) are returned immediately.
+    HTTP 429 is retried once on the SAME host after a bounded Retry-After wait.
     """
 
     last_error = None
@@ -542,20 +543,44 @@ def http_get(url, params=None, timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
             )
 
             if response.status_code == 429:
-                # A rate limit is not a connectivity failure. Rotating hosts
-                # can amplify throttling, so stop and let the next scheduled
-                # request retry instead of switching endpoints.
-                retry_after = response.headers.get("Retry-After", RETRY_DELAY)
-                try:
-                    retry_after = max(0.0, min(float(retry_after), 60.0))
-                except (TypeError, ValueError):
-                    retry_after = RETRY_DELAY
+                # Respect Retry-After, but cap the wait to avoid an unbounded
+                # worker stall. A rate limit is not a connectivity failure:
+                # retry exactly once against this same host, never rotate.
+                retry_after_header = response.headers.get("Retry-After")
+                retry_after = RETRY_DELAY
+                if retry_after_header:
+                    try:
+                        retry_after = float(retry_after_header)
+                    except (TypeError, ValueError):
+                        try:
+                            retry_at = parsedate_to_datetime(retry_after_header)
+                            if retry_at.tzinfo is None:
+                                retry_at = retry_at.replace(tzinfo=timezone.utc)
+                            retry_after = (
+                                retry_at - datetime.now(timezone.utc)
+                            ).total_seconds()
+                        except (TypeError, ValueError, OverflowError):
+                            retry_after = RETRY_DELAY
 
+                retry_after = max(0.0, min(retry_after, 60.0))
                 log(
-                    f"⚠️ Binance HTTP 429 | rate limited; "
-                    f"retry after {retry_after:.1f}s. No host rotation."
+                    f"⚠️ Binance HTTP 429 | waiting {retry_after:.1f}s "
+                    f"before one retry on the same host; no host rotation."
                 )
-                return None
+                if retry_after > 0:
+                    time.sleep(retry_after)
+
+                response = SESSION.get(
+                    request_url,
+                    params=params,
+                    timeout=timeout
+                )
+                if response.status_code == 429:
+                    log(
+                        f"⚠️ Binance HTTP 429 persisted after same-host retry "
+                        f"via {request_url}; stopping without host rotation."
+                    )
+                    return None
 
             if response.status_code >= 500:
                 log(
@@ -605,7 +630,6 @@ def http_get(url, params=None, timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
             f"{type(last_error).__name__}: {last_error}"
         )
     return None
-
 
 # =========================================================
 # JSON FILE HELPERS
