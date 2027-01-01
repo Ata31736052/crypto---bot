@@ -147,7 +147,7 @@ jobs:
           PY
 
       - name: Read-only Binance public endpoint failover check
-        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
         shell: bash
         env:
           RUN_ONCE: '0'
